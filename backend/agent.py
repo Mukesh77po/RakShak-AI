@@ -1,9 +1,11 @@
-"""Anthropic-backed, in-memory conversational tool orchestrator for Phase 2B."""
+"""Anthropic-backed, in-memory conversational tool orchestrator for RakShak."""
 
 import json
 import os
 import re
+import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from threading import Lock
 from typing import Any, Literal
 
@@ -11,9 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent_prompts import CLASSIFIER_SYSTEM_PROMPT, SYSTEM_PROMPT
 from database import Database, utc_now
+from dossier import DossierNotReady, DossierService
 import psp_mock
 from privacy import redact_sensitive_data
-import udir_mock
+from risk import score_precheck
 
 
 CONFIDENCE_THRESHOLD = 0.80
@@ -84,7 +87,7 @@ AGENT_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "generate_dossier",
-        "description": "MOCK Phase 3 stub: prepare a review-only UDIR/cyber evidence artifact for a fetched transaction.",
+        "description": "Create a review-only MOCK UDIR/cybercrime JSON dossier and PDF after containment and transaction lookup.",
         "input_schema": {
             "type": "object",
             "properties": {"session_id": {"type": "string"}},
@@ -167,6 +170,8 @@ class AgentSession:
     mandates_revoked: bool = False
     language: str = "en"
     user_evidence: list[str] = field(default_factory=list)
+    opened: bool = False
+    last_activity_at: float = field(default_factory=time.time)
     lock: Lock = field(default_factory=Lock)
 
 
@@ -176,12 +181,19 @@ class AgentService:
         database: Database,
         client: Any | None = None,
         model_name: str | None = None,
+        files_dir: str | Path | None = None,
     ):
         self.database = database
         self._client = client
         self.model_name = model_name or os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
         self._sessions: dict[str, AgentSession] = {}
         self._sessions_lock = Lock()
+        self.dossiers = DossierService(
+            database,
+            client_getter=self._get_client,
+            model_name=self.model_name,
+            files_dir=files_dir or Path(__file__).with_name("generated_files"),
+        )
 
     def _get_session(self, session_id: str) -> AgentSession:
         with self._sessions_lock:
@@ -333,26 +345,10 @@ class AgentService:
                         status = "skipped_missing_transaction"
                         details = {"error": "fetch a transaction before preparing the dossier"}
                     else:
-                        transaction = context.transaction
-                        fraud_type = (context.classification or {}).get("fraud_type", "unknown")
-                        udir_payload = udir_mock.build_udir_payload(transaction, fraud_type)
-                        cyber_report = {
-                            "mock": True,
-                            "provider": "MOCK_I4C_1930",
-                            "utr": transaction["utr"],
-                            "fraud_type": fraud_type,
-                            "amount": transaction["amount"],
-                            "transaction_ts": transaction["ts"],
-                            "evidence_note": "Prepared for user review; not submitted.",
-                        }
-                        details = {
-                            "udir_payload": udir_payload,
-                            "cyber_report": cyber_report,
-                            "pdf_url": None,
-                            "mock": True,
-                        }
-                        audit_action = "agent_dossier_stub"
+                        details = self.dossiers.create(session_id, context)
+                        audit_action = "agent_dossier_tool"
                         self._transition(session_id, context, "filing")
+                        self._transition(session_id, context, "done")
                         context.dossier_ready = True
 
             elif name == "fetch_transaction":
@@ -423,8 +419,8 @@ class AgentService:
         elif name == "generate_dossier" and status == "completed":
             audit_details.update(
                 {
-                    "utr": details["cyber_report"]["utr"],
-                    "fraud_type": details["cyber_report"]["fraud_type"],
+                    "utr": details["cyber_report"]["transaction_utr"],
+                    "fraud_type": details["cyber_report"]["incident_type"],
                 }
             )
 
@@ -440,6 +436,53 @@ class AgentService:
             and classification["confidence"] >= CONFIDENCE_THRESHOLD
         )
 
+    def create_dossier(self, session_id: str) -> dict[str, Any]:
+        existing = self.database.get_dossier_for_session(session_id)
+        if existing:
+            return self.dossiers._response(existing)
+        with self._sessions_lock:
+            context = self._sessions.get(session_id)
+        if context is None:
+            raise DossierNotReady("No in-memory triage session exists for this dossier")
+        with context.lock:
+            artifact = self.dossiers.create(session_id, context)
+            self._transition(session_id, context, "filing")
+            self._transition(session_id, context, "done")
+            context.dossier_ready = True
+            context.last_activity_at = time.time()
+            return artifact
+
+    def score_precheck(self, request: Any) -> dict[str, Any]:
+        return score_precheck(
+            self.database,
+            request,
+            client=self._get_client(),
+            model_name=self.model_name,
+        )
+
+    def purge_expired_transcripts(self, older_than_minutes: int = 24 * 60) -> int:
+        """Drop old in-memory transcripts while preserving SQLite redacted metadata."""
+        cutoff = time.time() - max(1, older_than_minutes) * 60
+        purged = 0
+        with self._sessions_lock:
+            stale = [
+                (session_id, context)
+                for session_id, context in self._sessions.items()
+                if context.last_activity_at < cutoff
+            ]
+            for session_id, context in stale:
+                if not context.lock.acquire(blocking=False):
+                    continue
+                try:
+                    if context.last_activity_at < cutoff:
+                        context.history.clear()
+                        context.user_evidence.clear()
+                        self._sessions.pop(session_id, None)
+                        purged += 1
+                finally:
+                    context.lock.release()
+        return purged
+
     def handle_message(self, request: Any) -> dict[str, Any]:
         session_id = request.session_id
         context = self._get_session(session_id)
@@ -451,6 +494,12 @@ class AgentService:
             context.frozen = False
             context.mandates_revoked = False
             context.language = request.lang
+            context.last_activity_at = time.time()
+            if not context.opened:
+                self.database.record_event(
+                    session_id, "agent_open", {"source": "POST /api/agent/message"}
+                )
+                context.opened = True
             context.user_evidence.append(request.text)
             context.user_evidence = context.user_evidence[-MAX_HISTORY_TURNS:]
             self._transition(session_id, context, "triaging")
@@ -561,6 +610,7 @@ class AgentService:
                 }
             context.history.append(current_messages)
             context.history = context.history[-MAX_HISTORY_TURNS:]
+            context.last_activity_at = time.time()
 
             return {
                 "reply_text": final_reply,
