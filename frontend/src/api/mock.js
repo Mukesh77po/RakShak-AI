@@ -65,8 +65,21 @@ export async function revokeMandates({ session_id }) {
 export async function createDossier(session_id) {
   await wait();
   return {
-    udir_payload: { complaint_type: "QR_COLLECT", utr: "DEMO847201935", amount: 15000, payee_vpa: "unknown-demo@upi" },
-    cyber_report: { portal: "1930 / I4C (mock)", status: "draft", redacted: true },
+    udir_payload: {
+      complaint_type: "QR_COLLECT",
+      fraud_type: "fake_qr_collect",
+      utr: "DEMO847201935",
+      amount: 15000,
+      payee_vpa: "unknown-demo@upi",
+      ts: new Date().toISOString(),
+      session_id,
+    },
+    cyber_report: {
+      portal: "1930 / I4C (mock)",
+      status: "draft",
+      redacted: true,
+      evidence: { transaction_utr: "DEMO847201935", evidence_items: ["transaction_metadata", "user_statement"] },
+    },
     pdf_url: "#mock-dossier",
     session_id,
   };
