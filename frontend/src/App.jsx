@@ -109,25 +109,48 @@ function TransactionRow({ transaction, index }) {
 }
 
 const timelineItems = [
-  { id: "freeze", icon: <LockKeyhole size={16} /> },
-  { id: "trace", icon: <ScanLine size={16} /> },
-  { id: "classify", icon: <Sparkles size={16} /> },
-  { id: "dossier", icon: <FileText size={16} /> },
+  { id: "freeze", icon: <LockKeyhole size={16} />, aliases: ["freeze_transfers", "freeze_outgoing_payments"] },
+  { id: "revoke", icon: <LockKeyhole size={16} />, aliases: ["revoke_mandates", "revoke_autopay", "revoke_auto_pay"] },
+  { id: "trace", icon: <ScanLine size={16} />, aliases: ["fetch_transaction", "trace_last_transaction"] },
+  { id: "classify", icon: <Sparkles size={16} />, aliases: ["classify_fraud"] },
+  { id: "dossier", icon: <FileText size={16} />, aliases: ["generate_dossier", "generate_dispute_dossier"] },
 ];
 
+const demoScripts = [
+  { label: "हिन्दी", lang: "hi", text: "भैया, गलती से QR स्कैन किया, 15,000 कट गए।" },
+  { label: "Kanglish · ಕನ್ನಡ", lang: "kn", text: "Anna, QR scan maadide, ₹15,000 debit aaythu." },
+  { label: "தமிழ்", lang: "ta", text: "அண்ணா, தவறுதலாக QR ஸ்கேன் செய்தேன், ₹15,000 கழிந்துவிட்டது." },
+  { label: "English", lang: "en", text: "I scanned a QR by mistake and ₹15,000 was debited." },
+];
+
+const isCompletedTool = (status) => ["done", "success", "completed"].includes(String(status).toLowerCase());
+const speechCodeFor = (code) => languages.find((item) => item.code === code)?.speech || "en-IN";
+
 function VoiceScreen({ sessionId, startedAt, onBack, onReset }) {
-  const { lang, t } = useLanguage();
+  const { lang, setLang, t } = useLanguage();
   const [consented, setConsented] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [draft, setDraft] = useState("");
   const [reply, setReply] = useState("");
+  const [fraudType, setFraudType] = useState("");
+  const [severity, setSeverity] = useState("");
   const [state, setState] = useState("listening");
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
+  const [speechNotice, setSpeechNotice] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [demoOpen, setDemoOpen] = useState(false);
   const [toolCalls, setToolCalls] = useState([]);
+  const [completedTools, setCompletedTools] = useState([]);
+  const [activeTool, setActiveTool] = useState("");
   const recognitionRef = useRef(null);
-  const speechLang = languages.find((item) => item.code === lang)?.speech || "en-IN";
+  const silenceTimeoutRef = useRef(null);
+  const animationTimersRef = useRef([]);
+  const submitLockRef = useRef(false);
+  const latestSpeechTextRef = useRef("");
+  const speechLang = speechCodeFor(lang);
+  const SpeechRecognition = typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
   useEffect(() => {
     const update = () => setElapsed(Math.floor((Date.now() - startedAt) / 1000));
@@ -137,75 +160,203 @@ function VoiceScreen({ sessionId, startedAt, onBack, onReset }) {
     return () => window.clearInterval(timer);
   }, [startedAt, state]);
 
-  useEffect(() => () => recognitionRef.current?.stop(), []);
+  useEffect(() => () => {
+    window.clearTimeout(silenceTimeoutRef.current);
+    animationTimersRef.current.forEach(window.clearTimeout);
+    recognitionRef.current?.stop();
+    window.speechSynthesis?.cancel();
+  }, []);
 
-  const statusByTimeline = useMemo(() => {
-    if (!toolCalls.length) return timelineItems.map((item, index) => ({ ...item, status: state === "triaging" && index === 0 ? "running" : "pending" }));
-    const matchedCall = (terms) => toolCalls.find((call) => terms.some((term) => call.name.toLowerCase().includes(term)));
-    return timelineItems.map((item) => ({
-      ...item,
-      status: (() => {
-        const call = matchedCall(item.id === "freeze" ? ["freeze"] : item.id === "trace" ? ["trace", "transaction"] : item.id === "classify" ? ["classify"] : ["dossier", "report"]);
-        if (call) {
-          const callStatus = String(call.status).toLowerCase();
-          if (["done", "success", "completed"].includes(callStatus)) return "done";
-          return ["running", "started", "in_progress"].includes(callStatus) ? "running" : "pending";
-        }
-        if (state === "done") return "done";
-        if (state === "containing" && item.id === "freeze") return "running";
-        if (state === "filing" && item.id === "dossier") return "running";
-        return "pending";
-      })(),
-    }));
-  }, [state, toolCalls]);
-
-  const beginSpeech = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setError(t.listeningError);
-      return;
-    }
-    setError("");
-    const recognition = new SpeechRecognition();
-    recognition.lang = speechLang;
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognitionRef.current = recognition;
-    setIsListening(true);
-    recognition.onresult = (event) => {
-      const text = Array.from(event.results).map((result) => result[0].transcript).join("");
-      setDraft(text);
-      if (event.results[event.results.length - 1].isFinal) {
-        setTranscript(text);
-        setIsListening(false);
-      }
-    };
-    recognition.onerror = () => { setIsListening(false); setError(t.listeningError); };
-    recognition.onend = () => setIsListening(false);
-    try { recognition.start(); } catch { setIsListening(false); setError(t.listeningError); }
+  const clearSilenceTimeout = () => {
+    window.clearTimeout(silenceTimeoutRef.current);
+    silenceTimeoutRef.current = null;
   };
 
-  const submit = async (text = draft) => {
+  const armSilenceTimeout = (milliseconds = 12000) => {
+    clearSilenceTimeout();
+    silenceTimeoutRef.current = window.setTimeout(() => {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      setSpeechNotice(t.speechSilence);
+      silenceTimeoutRef.current = null;
+    }, milliseconds);
+  };
+
+  const stopSpeech = () => {
+    window.speechSynthesis?.cancel();
+    setIsSpeaking(false);
+  };
+
+  const speakReply = (text, responseLang = lang) => {
+    if (!text || !window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== "function") return;
+    window.speechSynthesis.cancel();
+    const utterance = new window.SpeechSynthesisUtterance(text);
+    utterance.lang = speechCodeFor(responseLang);
+    const languagePrefix = utterance.lang.split("-")[0].toLowerCase();
+    const voices = window.speechSynthesis.getVoices();
+    utterance.voice = voices.find((voice) => voice.lang.toLowerCase() === utterance.lang.toLowerCase())
+      || voices.find((voice) => voice.lang.toLowerCase().startsWith(`${languagePrefix}-`))
+      || null;
+    utterance.onstart = () => setIsSpeaking(true);
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const animateToolCalls = async (calls) => {
+    setToolCalls(calls);
+    setCompletedTools([]);
+    setActiveTool("");
+    for (const call of calls) {
+      if (!call?.name) continue;
+      setActiveTool(call.name);
+      if (!isCompletedTool(call.status)) break;
+      await new Promise((resolve) => {
+        const timer = window.setTimeout(resolve, 280);
+        animationTimersRef.current.push(timer);
+      });
+      setCompletedTools((previous) => previous.includes(call.name) ? previous : [...previous, call.name]);
+      setActiveTool("");
+    }
+  };
+
+  const submit = async (text = draft, messageLang = lang) => {
     const cleaned = text.trim();
-    if (!cleaned || state === "triaging") return;
+    if (!cleaned || submitLockRef.current) return;
+    submitLockRef.current = true;
+    stopSpeech();
+    clearSilenceTimeout();
     recognitionRef.current?.stop();
+    setIsListening(false);
+    latestSpeechTextRef.current = "";
     setTranscript(cleaned);
     setDraft("");
     setReply("");
+    setFraudType("");
+    setSeverity("");
+    setToolCalls([]);
+    setCompletedTools([]);
+    setActiveTool("");
     setError("");
+    setSpeechNotice("");
     setState("triaging");
     try {
-      const result = await api.sendAgentMessage({ session_id: sessionId, text: cleaned, lang });
-      setReply(result.reply_text);
-      setToolCalls(result.tool_calls || []);
+      const result = await api.sendAgentMessage({ session_id: sessionId, text: cleaned, lang: messageLang });
+      setReply(result.reply_text || "");
+      setFraudType(result.fraud_type || "");
+      setSeverity(result.severity || "");
+      speakReply(result.reply_text, result.lang || messageLang);
+      await animateToolCalls(Array.isArray(result.tool_calls) ? result.tool_calls : []);
       setState(result.state || "done");
     } catch {
       setError(t.apiError);
       setState("listening");
+    } finally {
+      submitLockRef.current = false;
     }
   };
 
-  const stateLabel = t[state] || t.listening;
+  const beginSpeech = () => {
+    if (!SpeechRecognition) {
+      setSpeechNotice(t.speechUnsupported);
+      return;
+    }
+    clearSilenceTimeout();
+    setError("");
+    setSpeechNotice("");
+    setTranscript("");
+    setDraft("");
+    latestSpeechTextRef.current = "";
+    const recognition = new SpeechRecognition();
+    recognitionRef.current = recognition;
+    recognition.lang = speechLang;
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.onstart = () => {
+      setIsListening(true);
+      armSilenceTimeout();
+    };
+    recognition.onspeechstart = clearSilenceTimeout;
+    recognition.onspeechend = () => armSilenceTimeout(1800);
+    recognition.onresult = (event) => {
+      clearSilenceTimeout();
+      const finalParts = [];
+      const interimParts = [];
+      Array.from(event.results).forEach((result) => {
+        const words = result[0]?.transcript?.trim();
+        if (!words) return;
+        (result.isFinal ? finalParts : interimParts).push(words);
+      });
+      const finalText = finalParts.join(" ").trim();
+      const interimText = interimParts.join(" ").trim();
+      const liveText = [finalText, interimText].filter(Boolean).join(" ");
+      latestSpeechTextRef.current = liveText;
+      setTranscript(liveText);
+      setDraft(liveText);
+      if (event.results[event.results.length - 1]?.isFinal && finalText) {
+        setIsListening(false);
+        clearSilenceTimeout();
+        submit(finalText, lang);
+      } else {
+        armSilenceTimeout();
+      }
+    };
+    recognition.onerror = (event) => {
+      clearSilenceTimeout();
+      setIsListening(false);
+      const message = event.error === "not-allowed" || event.error === "service-not-allowed"
+        ? t.speechPermissionDenied
+        : event.error === "no-speech" ? t.speechNoSpeech : t.speechError;
+      setSpeechNotice(message);
+    };
+    recognition.onend = () => {
+      clearSilenceTimeout();
+      setIsListening(false);
+      recognitionRef.current = null;
+      if (!submitLockRef.current && latestSpeechTextRef.current) setDraft(latestSpeechTextRef.current);
+    };
+    setIsListening(true);
+    armSilenceTimeout();
+    try {
+      recognition.start();
+    } catch {
+      clearSilenceTimeout();
+      setIsListening(false);
+      setSpeechNotice(t.speechError);
+    }
+  };
+
+  const handleMicTap = () => {
+    if (isSpeaking) {
+      stopSpeech();
+      beginSpeech();
+      return;
+    }
+    if (isListening) {
+      const partialText = latestSpeechTextRef.current;
+      clearSilenceTimeout();
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      if (partialText) setDraft(partialText);
+      return;
+    }
+    beginSpeech();
+  };
+
+  const statusByTimeline = useMemo(() => timelineItems.map((item) => {
+    const call = toolCalls.find((tool) => item.aliases.some((alias) => String(tool.name).toLowerCase().includes(alias)));
+    if (!call) return { ...item, status: "pending" };
+    if (completedTools.includes(call.name)) return { ...item, status: "done" };
+    const callStatus = String(call.status).toLowerCase();
+    if (activeTool === call.name || ["running", "started", "in_progress"].includes(callStatus)) return { ...item, status: "running" };
+    return { ...item, status: "pending" };
+  }), [activeTool, completedTools, toolCalls]);
+
+  const stateLabel = isSpeaking ? t.speaking : t[state] || t.listening;
+  const fraudLabel = fraudType ? t[`fraud_${fraudType}`] || fraudType.replaceAll("_", " ") : "";
+  const severityLabel = severity ? t[`severity_${severity.toLowerCase()}`] || severity : "";
+  const fallbackMessage = speechNotice || (!SpeechRecognition ? t.speechUnsupported : "");
 
   return (
     <main className="voice-screen">
@@ -233,31 +384,40 @@ function VoiceScreen({ sessionId, startedAt, onBack, onReset }) {
       ) : (
         <>
           <section className={`voice-center ${state === "done" ? "voice-center-done" : ""}`}>
-            {state === "done" ? (
-              <div className="success-orb"><Check size={36} /></div>
-            ) : (
-              <button className={`mic-orb ${isListening ? "mic-orb-active" : ""}`} onClick={isListening ? () => recognitionRef.current?.stop() : beginSpeech} aria-label={isListening ? t.stopVoice : t.startVoice}>
-                <span className="orb-ring orb-ring-one" /><span className="orb-ring orb-ring-two" />
-                {isListening ? <AudioLines size={31} /> : <Mic size={31} />}
-                <span className="mic-orb-small"><span className={isListening ? "listening-dot" : ""} /></span>
-              </button>
-            )}
-            <div className="listening-state"><span className={`state-indicator ${state}`} />{state === "done" ? t.successTitle : stateLabel}</div>
-            <p className="listening-hint">{state === "done" ? t.successHint : t.listeningHint}</p>
+            <button
+              className={`mic-orb ${isListening ? "mic-orb-active" : ""} ${isSpeaking ? "mic-orb-speaking" : ""} ${state === "done" ? "mic-orb-success" : ""}`}
+              onClick={handleMicTap}
+              disabled={!isSpeaking && state === "triaging"}
+              aria-label={isSpeaking ? t.interruptSpeech : isListening ? t.stopVoice : t.startVoice}
+            >
+              <span className="orb-ring orb-ring-one" /><span className="orb-ring orb-ring-two" />
+              {isSpeaking || isListening ? <AudioLines size={31} /> : state === "done" ? <Check size={31} /> : <Mic size={31} />}
+              <span className={`mic-orb-small ${isSpeaking ? "mic-speaking-badge" : ""}`}><span className={isListening || isSpeaking ? "listening-dot" : ""} /></span>
+            </button>
+            <div className="listening-state"><span className={`state-indicator ${state} ${isSpeaking ? "speaking-indicator" : ""}`} />{state === "done" && !isSpeaking ? t.successTitle : stateLabel}</div>
+            <p className="listening-hint">{isSpeaking ? t.speakingHint : state === "done" ? t.successHint : t.listeningHint}</p>
           </section>
+          {fallbackMessage && <div className="fallback-notice"><Mic size={14} /><span>{fallbackMessage} {t.textFallback}</span></div>}
           <section className="conversation-card">
-            <div className="conversation-heading"><span>{t.transcript}</span>{transcript && <span className="transcript-live"><span />{t.done}</span>}</div>
-            <div className={transcript || (isListening && draft) ? "transcript-text" : "transcript-placeholder"}>{transcript || (isListening ? draft || t.listening : "—")}</div>
+            <div className="conversation-heading"><span>{t.transcript}</span>{transcript && <span className="transcript-live"><span />{isListening ? t.listening : t.done}</span>}</div>
+            <div className={transcript || draft ? "transcript-text" : "transcript-placeholder"}>{transcript || draft || "—"}</div>
             <div className="agent-reply">
-              <div className="agent-avatar"><Sparkles size={15} /></div>
-              <div><strong>{t.agentReply}</strong><p>{reply || t.waiting}</p></div>
+              <div className={`agent-avatar ${isSpeaking ? "agent-avatar-speaking" : ""}`}><Sparkles size={15} /></div>
+              <div className="agent-message">
+                <strong>{t.agentReply}</strong>
+                <p>{reply || t.waiting}</p>
+                {(fraudLabel || severityLabel) && <div className="risk-chips">
+                  {fraudLabel && <span className="fraud-chip"><Sparkles size={11} />{t.incidentType}: {fraudLabel}</span>}
+                  {severityLabel && <span className={`severity-chip severity-${severity.toLowerCase()}`}>{t.severityLabel}: {severityLabel}</span>}
+                </div>}
+              </div>
             </div>
             {error && <p className="inline-error">{error}</p>}
             <div className="message-entry">
-              <input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && submit()} placeholder={t.typePlaceholder} aria-label={t.typePlaceholder} />
+              <input value={draft} onChange={(event) => { setDraft(event.target.value); setTranscript(""); }} onKeyDown={(event) => event.key === "Enter" && submit()} placeholder={t.typePlaceholder} aria-label={t.typePlaceholder} />
               <button className="send-button" onClick={() => submit()} disabled={!draft.trim() || state === "triaging"} aria-label={t.send}><Send size={16} /></button>
             </div>
-            {!transcript && <button className="sample-button" onClick={() => submit(t.sampleText)} disabled={state === "triaging"}><Sparkles size={13} /> {t.sample}</button>}
+            <button className="sample-button" onClick={() => setDemoOpen(true)} disabled={state === "triaging"}><Sparkles size={13} /> {t.demoScriptOpen}</button>
           </section>
           <section className="timeline-card">
             <div className="timeline-title-row"><h2>{t.timeline}</h2><span className={`session-state session-${state}`} aria-label={t.sessionLabel}>{stateLabel}</span></div>
@@ -268,17 +428,47 @@ function VoiceScreen({ sessionId, startedAt, onBack, onReset }) {
               })}
             </div>
           </section>
-          {state === "done" && <button className="new-report-button" onClick={onReset}>{t.startAgain}<ArrowRight size={16} /></button>}
+          {state === "done" && (
+            <>
+              <div className="ttcf-success-banner">
+                <div className="success-banner-icon"><Check size={17} /></div>
+                <div className="success-banner-copy"><strong>{t.successTitle}</strong><span>{t.successHint}</span></div>
+                <div className="success-final-time"><small>{t.finalTtcf}</small><strong>{formatClock(elapsed)}</strong></div>
+              </div>
+              <button className="new-report-button" onClick={onReset}>{t.startAgain}<ArrowRight size={16} /></button>
+            </>
+          )}
         </>
       )}
       <div className="voice-disclaimer"><DemoTag>{t.demoLabel}</DemoTag><span>{t.audioDisclaimer}</span></div>
+
+      {demoOpen && (
+        <div className="demo-drawer-backdrop" onClick={(event) => event.target === event.currentTarget && setDemoOpen(false)}>
+          <section className="demo-drawer" role="dialog" aria-modal="true" aria-labelledby="demo-script-title">
+            <div className="drawer-handle" />
+            <div className="demo-drawer-header">
+              <div><h2 id="demo-script-title">{t.demoScriptTitle}</h2><p>{t.demoScriptHint}</p></div>
+              <button className="icon-button drawer-close" onClick={() => setDemoOpen(false)} aria-label={t.demoScriptClose}><X size={18} /></button>
+            </div>
+            <div className="demo-script-list">
+              {demoScripts.map((script) => (
+                <button key={script.lang} className="demo-script-option" onClick={() => { setDemoOpen(false); submit(script.text, script.lang); }}>
+                  <span className={`script-language script-${script.lang}`}>{script.label}</span>
+                  <span className="script-text">{script.text}</span>
+                  <ArrowRight size={16} />
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
 
 function TimelineStep({ item, status, isLast }) {
   const { t } = useLanguage();
-  const labels = { freeze: t.freeze, trace: t.trace, classify: t.classify, dossier: t.dossier };
+  const labels = { freeze: t.freeze, revoke: t.revoke, trace: t.trace, classify: t.classify, dossier: t.dossier };
   const statuses = { pending: t.pending, running: t.running, done: t.done };
   return (
     <div className={`timeline-step step-${status}`}>
