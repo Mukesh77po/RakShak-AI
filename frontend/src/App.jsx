@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Bell, Check, ChevronDown,
-  CircleHelp, Clock3, CreditCard, FileText, Headphones, Home as HomeIcon, LockKeyhole,
-  Mic, Plus, ScanLine, Send, Shield, ShieldAlert, ShieldCheck, Smartphone, Sparkles,
-  UserRound, Wallet, X,
+  Clock3, Database, FileText, Headphones, Home as HomeIcon, LockKeyhole,
+  Mic, Plus, RotateCcw, ScanLine, Send, Shield, ShieldAlert, ShieldCheck, Smartphone, Sparkles,
+  Store, UserRound, Wallet, WifiOff, X,
 } from "lucide-react";
 import { useLanguage } from "./context/LanguageContext.jsx";
 import { languages } from "./i18n.js";
 import * as api from "./api/index.js";
+import DossierScreen from "./screens/DossierScreen.jsx";
+import PrivacyScreen from "./screens/PrivacyScreen.jsx";
+import SendMoneyScreen from "./screens/SendMoneyScreen.jsx";
+import SoundboxScreen from "./screens/SoundboxScreen.jsx";
 
 const money = (value) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value || 0);
 const formatClock = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
@@ -29,7 +33,9 @@ function DemoTag({ children }) {
   return <span className="demo-tag"><span className="demo-dot" />{children}</span>;
 }
 
-function HomeScreen({ user, transactions, metrics, onEmergency }) {
+function HomeScreen({
+  user, transactions, metrics, loading, onEmergency, onSendMoney, onSoundbox, onPrivacy, onReset,
+}) {
   const { t } = useLanguage();
   return (
     <main className="home-screen">
@@ -38,7 +44,11 @@ function HomeScreen({ user, transactions, metrics, onEmergency }) {
           <div className="brand-mark"><ShieldCheck size={21} strokeWidth={2.5} /></div>
           <div><div className="brand-name">RakShak <span>AI</span></div><div className="brand-subtitle">{t.brandSubtitle}</div></div>
         </div>
-        <div className="header-actions"><LanguageSelect compact /><button className="icon-button light-icon" aria-label={t.notifications}><Bell size={19} /></button></div>
+        <div className="header-actions">
+          <LanguageSelect compact />
+          <button className="icon-button light-icon" onClick={onReset} aria-label={t.resetDemo} title={t.resetDemo}><RotateCcw size={16} /></button>
+          <button className="icon-button light-icon" aria-label={t.notifications}><Bell size={19} /></button>
+        </div>
       </header>
       <section className="welcome-row">
         <div>
@@ -50,7 +60,7 @@ function HomeScreen({ user, transactions, metrics, onEmergency }) {
       </section>
       <section className="wallet-card">
         <div className="wallet-top"><span><Wallet size={16} /> {t.wallet}</span><span className="balance-dots">•••</span></div>
-        <div className="balance">{money(user?.wallet_balance)}</div>
+        <div className="balance">{loading ? <span className="skeleton-inline skeleton-balance" /> : money(user?.wallet_balance)}</div>
         <div className="wallet-bottom"><span className="account-pill"><span className="green-pulse" /> Paytm Payments Bank</span><button className="add-money"><Plus size={15} />{t.addMoney}</button></div>
         <div className="wallet-decoration wallet-decoration-one" /><div className="wallet-decoration wallet-decoration-two" />
       </section>
@@ -58,20 +68,20 @@ function HomeScreen({ user, transactions, metrics, onEmergency }) {
         <div className="section-heading"><h2>{t.quickActions}</h2><button className="more-button" aria-label={t.moreActions}><ArrowRight size={16} /></button></div>
         <div className="quick-grid">
           <QuickAction icon={<ScanLine />} label={t.scan} tone="lavender" />
-          <QuickAction icon={<ArrowUpRight />} label={t.pay} tone="mint" />
+          <QuickAction icon={<ArrowUpRight />} label={t.pay} tone="mint" onClick={onSendMoney} />
           <QuickAction icon={<Smartphone />} label={t.recharge} tone="peach" />
-          <QuickAction icon={<CreditCard />} label={t.account} tone="sky" />
+          <QuickAction icon={<Store />} label={t.soundboxTitle} tone="sky" onClick={onSoundbox} />
         </div>
       </section>
       <section className="transactions-section">
         <div className="section-heading"><h2>{t.recent}</h2><button className="text-button">{t.seeAll}</button></div>
-        <div className="transaction-list">
+        {loading ? <TransactionSkeleton /> : <div className="transaction-list">
           {transactions.map((transaction, index) => <TransactionRow key={transaction.utr} transaction={transaction} index={index} />)}
-        </div>
+        </div>}
       </section>
       <section className="metric-strip">
         <div className="metric-icon"><Shield size={17} /></div>
-        <div className="metric-copy"><strong>{t.metrics}</strong><span>{t.containment}: {Math.round((metrics?.containment_rate || 0) * 100)}%</span></div>
+        <div className="metric-copy"><strong>{t.metrics}</strong><span>{loading ? t.loading : `${t.containment}: ${Math.round((metrics?.containment_rate || 0) * 100)}%`}</span></div>
         <div className="metric-number">{metrics?.median_ttcf_sec ?? "—"}<small>{t.median}</small></div>
       </section>
       <button className="emergency-button" onClick={onEmergency}>
@@ -83,15 +93,19 @@ function HomeScreen({ user, transactions, metrics, onEmergency }) {
       <nav className="bottom-nav" aria-label={t.navigation}>
         <button className="nav-item nav-active"><HomeIcon size={18} /><span>{t.home}</span></button>
         <button className="nav-item"><ScanLine size={18} /><span>{t.scan}</span></button>
-        <button className="nav-item"><CircleHelp size={18} /><span>{t.profile}</span></button>
+        <button className="nav-item" onClick={onPrivacy}><Database size={18} /><span>{t.privacyShort}</span></button>
       </nav>
       <div className="home-disclaimer"><DemoTag>{t.demoData}</DemoTag></div>
     </main>
   );
 }
 
-function QuickAction({ icon, label, tone }) {
-  return <button className="quick-action"><span className={`quick-icon ${tone}`}>{icon}</span><span>{label}</span></button>;
+function TransactionSkeleton() {
+  return <div className="transaction-list skeleton-list">{[0, 1, 2].map((item) => <div className="skeleton-transaction" key={item}><span className="skeleton-circle" /><span className="skeleton-copy"><i /><i /></span><span className="skeleton-amount" /></div>)}</div>;
+}
+
+function QuickAction({ icon, label, tone, onClick = () => {} }) {
+  return <button className="quick-action" onClick={onClick}><span className={`quick-icon ${tone}`}>{icon}</span><span>{label}</span></button>;
 }
 
 function TransactionRow({ transaction, index }) {
@@ -109,7 +123,7 @@ function TransactionRow({ transaction, index }) {
 }
 
 const timelineItems = [
-  { id: "freeze", icon: <LockKeyhole size={16} />, aliases: ["freeze_transfers", "freeze_outgoing_payments"] },
+  { id: "freeze", icon: <LockKeyhole size={16} />, aliases: ["freeze_transfers", "freeze_outgoing", "freeze_outgoing_payments"] },
   { id: "revoke", icon: <LockKeyhole size={16} />, aliases: ["revoke_mandates", "revoke_autopay", "revoke_auto_pay"] },
   { id: "trace", icon: <ScanLine size={16} />, aliases: ["fetch_transaction", "trace_last_transaction"] },
   { id: "classify", icon: <Sparkles size={16} />, aliases: ["classify_fraud"] },
@@ -126,7 +140,7 @@ const demoScripts = [
 const isCompletedTool = (status) => ["done", "success", "completed"].includes(String(status).toLowerCase());
 const speechCodeFor = (code) => languages.find((item) => item.code === code)?.speech || "en-IN";
 
-function VoiceScreen({ sessionId, startedAt, onBack, onReset }) {
+function VoiceScreen({ sessionId, startedAt, initialMessage = "", onBack, onReset, onFlowDone }) {
   const { lang, setLang, t } = useLanguage();
   const [consented, setConsented] = useState(false);
   const [transcript, setTranscript] = useState("");
@@ -248,7 +262,17 @@ function VoiceScreen({ sessionId, startedAt, onBack, onReset }) {
       setSeverity(result.severity || "");
       speakReply(result.reply_text, result.lang || messageLang);
       await animateToolCalls(Array.isArray(result.tool_calls) ? result.tool_calls : []);
-      setState(result.state || "done");
+      const nextState = result.state || "done";
+      setState(nextState);
+      if (nextState === "done") {
+        onFlowDone?.({
+          sessionId,
+          fraudType: result.fraud_type || "",
+          severity: result.severity || "",
+          transcript: cleaned,
+          finalTtcf: Math.floor((Date.now() - startedAt) / 1000),
+        });
+      }
     } catch {
       setError(t.apiError);
       setState("listening");
@@ -378,7 +402,7 @@ function VoiceScreen({ sessionId, startedAt, onBack, onReset }) {
           <h1>{t.consentTitle}</h1>
           <p className="consent-main">{t.consentText}</p>
           <p className="consent-detail">{t.consentPrivacy}</p>
-          <button className="allow-button" onClick={() => { setConsented(true); setError(""); }}>{t.allow}<ArrowRight size={17} /></button>
+          <button className="allow-button" onClick={() => { setConsented(true); setError(""); if (initialMessage) setDraft(initialMessage); }}>{t.allow}<ArrowRight size={17} /></button>
           <div className="consent-foot"><LockKeyhole size={13} /> {t.consentRule}</div>
         </section>
       ) : (
@@ -479,42 +503,193 @@ function TimelineStep({ item, status, isLast }) {
   );
 }
 
+const routes = {
+  home: "/",
+  voice: "/emergency",
+  dossier: "/dossier",
+  send: "/send-money",
+  soundbox: "/soundbox",
+  privacy: "/privacy",
+};
+
+function screenFromPath(pathname) {
+  return Object.entries(routes).find(([, path]) => path === pathname)?.[0] || "home";
+}
+
+function Toast({ toast, onDismiss }) {
+  const { t } = useLanguage();
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(onDismiss, 4200);
+    return () => window.clearTimeout(timer);
+  }, [toast, onDismiss]);
+  if (!toast) return null;
+  return (
+    <div className={`app-toast toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"} aria-live="polite">
+      <span>{toast.message}</span>
+      <button onClick={onDismiss} aria-label={t.dismissToast}><X size={15} /></button>
+    </div>
+  );
+}
+
 export default function App() {
   const { t } = useLanguage();
-  const [screen, setScreen] = useState("home");
+  const [screen, setScreen] = useState(() => screenFromPath(window.location.pathname));
   const [user, setUser] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [metrics, setMetrics] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [session, setSession] = useState(null);
   const [startedAt, setStartedAt] = useState(0);
-  const [loadError, setLoadError] = useState("");
+  const [initialMessage, setInitialMessage] = useState("");
+  const [dossierMeta, setDossierMeta] = useState(null);
+  const [dossierData, setDossierData] = useState(null);
+  const [dossierLoading, setDossierLoading] = useState(false);
+  const [dossierError, setDossierError] = useState("");
+  const [submission, setSubmission] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [resetKey, setResetKey] = useState(0);
 
+  const showToast = useCallback((message, kind = "error") => {
+    setToast({ id: Date.now(), message, kind });
+  }, []);
+  const dismissToast = useCallback(() => setToast(null), []);
+  const navigate = useCallback((nextScreen, replace = false) => {
+    const path = routes[nextScreen] || "/";
+    window.history[replace ? "replaceState" : "pushState"]({ screen: nextScreen }, "", path);
+    setScreen(nextScreen);
+  }, []);
+
+  const refreshHomeData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [userData, transactionData, metricsData] = await Promise.all([
+        api.getUser(), api.getTransactions(5), api.getMetrics(),
+      ]);
+      setUser(userData);
+      setTransactions(transactionData);
+      setMetrics(metricsData);
+      return true;
+    } catch {
+      showToast(t.loadError, "error");
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast, t.loadError]);
+
+  useEffect(() => { refreshHomeData(); }, [refreshHomeData]);
   useEffect(() => {
-    Promise.all([api.getUser(), api.getTransactions(5), api.getMetrics()])
-      .then(([userData, transactionData, metricsData]) => {
-        setUser(userData); setTransactions(transactionData); setMetrics(metricsData);
-      })
-      .catch(() => setLoadError(t.loadError));
-  }, [t.loadError]);
+    const onPopState = () => setScreen(screenFromPath(window.location.pathname));
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
 
-  const startEmergency = () => {
+  const startEmergency = (message = "") => {
     setSession(globalThis.crypto?.randomUUID?.() || `demo-${Date.now()}`);
     setStartedAt(Date.now());
-    setScreen("voice");
+    setInitialMessage(message);
+    setSubmission(null);
+    navigate("voice");
   };
-  const resetSession = () => {
-    setSession(globalThis.crypto?.randomUUID?.() || `demo-${Date.now()}`);
-    setStartedAt(Date.now());
-    setScreen("voice");
+
+  const finishVoiceFlow = async (meta) => {
+    setDossierMeta({ ...meta, transaction: transactions[0] });
+    setDossierData(null);
+    setDossierError("");
+    setDossierLoading(true);
+    setSubmission(null);
+    navigate("dossier");
+    try {
+      const dossier = await api.createDossier(meta.sessionId);
+      setDossierData(dossier);
+    } catch {
+      setDossierError(t.dossierLoadError);
+      showToast(t.dossierLoadError, "error");
+    } finally {
+      setDossierLoading(false);
+    }
+  };
+
+  const submitDossier = () => {
+    const reference = `MOCK-UDIR-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    setSubmission({ reference });
+    showToast(t.submissionSimulated, "success");
+  };
+
+  const resetDemo = async () => {
+    window.speechSynthesis?.cancel();
+    setInitialMessage("");
+    setSession(null);
+    setStartedAt(0);
+    setDossierMeta(null);
+    setDossierData(null);
+    setDossierError("");
+    setSubmission(null);
+    setResetKey((value) => value + 1);
+    setToast(null);
+    navigate("home");
+    // Reset this frontend's demo/session state and reload its fixtures; no reset endpoint is in the shared contract.
+    const refreshed = await refreshHomeData();
+    if (refreshed) showToast(t.resetDone, "success");
   };
 
   return (
     <div className="app-backdrop">
       <div className="phone-shell">
-        {screen === "home"
-          ? <HomeScreen user={user} transactions={transactions} metrics={metrics} onEmergency={startEmergency} />
-          : <VoiceScreen key={session} sessionId={session} startedAt={startedAt} onBack={() => setScreen("home")} onReset={resetSession} />}
-        {loadError && <div className="load-error"><X size={15} />{loadError}</div>}
+        {!online && <div className="offline-banner"><WifiOff size={14} />{t.offlineBanner}</div>}
+        {screen === "home" && (
+          <HomeScreen
+            user={user} transactions={transactions} metrics={metrics} loading={loading}
+            onEmergency={() => startEmergency()}
+            onSendMoney={() => navigate("send")}
+            onSoundbox={() => navigate("soundbox")}
+            onPrivacy={() => navigate("privacy")}
+            onReset={resetDemo}
+          />
+        )}
+        {screen === "voice" && (
+          <VoiceScreen
+            key={session}
+            sessionId={session}
+            startedAt={startedAt}
+            initialMessage={initialMessage}
+            onBack={() => navigate("home")}
+            onReset={() => startEmergency()}
+            onFlowDone={finishVoiceFlow}
+          />
+        )}
+        {screen === "dossier" && (
+          <DossierScreen
+            data={dossierData}
+            loading={dossierLoading}
+            error={dossierError}
+            summary={dossierMeta}
+            submission={submission}
+            onBack={() => navigate("home")}
+            onSubmit={submitDossier}
+          />
+        )}
+        {screen === "send" && <SendMoneyScreen onBack={() => navigate("home")} onToast={showToast} />}
+        {screen === "soundbox" && (
+          <SoundboxScreen
+            key={resetKey}
+            onBack={() => navigate("home")}
+            onHelp={(phrase) => startEmergency(phrase)}
+            onToast={showToast}
+          />
+        )}
+        {screen === "privacy" && <PrivacyScreen onBack={() => navigate("home")} onReset={resetDemo} />}
+        <Toast toast={toast} onDismiss={dismissToast} />
       </div>
       <div className="desktop-footnote"><ShieldCheck size={14} /> RakShak AI · {t.demoLabel}</div>
     </div>
