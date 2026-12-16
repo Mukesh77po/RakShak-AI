@@ -10,7 +10,7 @@
 
 ## What the demo does
 
-1. **Voice-first emergency help:** The user gives explicit consent, then describes what happened in Hindi, Kannada, Tamil, or English. The browser handles speech input/output; an Anthropic tool-calling agent classifies the incident and orchestrates the mock actions.
+1. **Voice-first emergency help:** The user gives explicit consent, then describes what happened in Hindi, Kannada, Tamil, or English. The browser handles speech input/output; a Groq tool-calling agent classifies the incident and orchestrates the mock actions.
 2. **Containment before questions:** For a sufficiently confident incident, the agent freezes outgoing transfers and revokes AutoPay mandates through clearly labelled mock PSP functions.
 3. **Evidence review:** It fetches a seeded transaction, classifies the reported fraud, and creates a mock UDIR-shaped payload plus a cybercrime-style report. Users can hear the UTR read back in groups of four, choose another fetched transaction if the match is wrong, and must confirm the current UTR before the simulated filing action is enabled.
 4. **Pre-payment warning:** The hybrid rules/LLM precheck evaluates a first-time payee, synthetic VPA risk flag, active-call signal, amount relative to the user's average, and optional urgency text. It returns reason codes and a warning in the selected language.
@@ -27,7 +27,7 @@ The SQLite seed data contains examples for:
 - Accidental transfer
 - Merchant double-debit (two UTRs)
 
-The eval script also runs a scripted end-to-end mock test across all four, checking confirmation, TTCF under 90 seconds, JSON validity, and the generated PDF. The **live LLM classification scores** require an Anthropic API key; the offline mock E2E does not.
+The eval script also runs a scripted end-to-end mock test across all four, checking confirmation, TTCF under 90 seconds, JSON validity, and the generated PDF. The **live LLM classification scores** require a Groq API key; the offline mock E2E does not.
 
 ## Run locally
 
@@ -40,7 +40,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set `ANTHROPIC_API_KEY` in `.env` and optionally set `ANTHROPIC_MODEL`. Then start FastAPI:
+Set `GROQ_API_KEY` in `.env` to a key from the Groq Console, and optionally set `GROQ_MODEL` to a currently available Groq model with tool-calling support. Then start FastAPI:
 
 ```powershell
 python -m uvicorn main:app --reload --port 8000
@@ -58,7 +58,7 @@ Copy-Item .env.example .env
 npm run dev -- --port 3001
 ```
 
-The frontend defaults to clearly labelled local mock data. To use the FastAPI backend, set `VITE_USE_MOCK=false` in `frontend/.env` and set `VITE_API_BASE_URL=http://localhost:8000`.
+The frontend defaults to clearly labelled local mock data and needs no LLM key in that mode. To use the FastAPI/Groq backend, set `VITE_USE_MOCK=false` in `frontend/.env` and set `VITE_API_BASE_URL=http://localhost:8000`.
 
 ## Test and evaluate
 
@@ -74,14 +74,14 @@ From `backend/`:
 python tests/eval_agent.py
 ```
 
-The eval prints a JSON report. With no Anthropic key, it reports live LLM metrics as skipped and still runs the four scripted mock E2E cases.
+The eval prints a JSON report. With no Groq key, it reports live LLM metrics as skipped and still runs the four scripted mock E2E cases.
 
 ## Main API flows
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/user/me`, `GET /api/transactions` | Seeded demo user, mandates, and transactions |
-| `POST /api/agent/message` | Anthropic conversation, classification, and ordered tools |
+| `POST /api/agent/message` | Groq conversation, classification, and ordered tools |
 | `POST /api/actions/freeze`, `POST /api/actions/revoke-mandates` | Mock containment actions |
 | `POST /api/dossier/{session_id}` | Build or retrieve a review-only dossier |
 | `POST /api/dossier/{session_id}/select-transaction` | Rebuild the draft from an exact UTR in mock history |
@@ -103,6 +103,6 @@ The shared schemas and examples are in [`docs/api-contract.md`](docs/api-contrac
 
 ```text
 frontend/             React + Vite prototype UI
-backend/              FastAPI API, Anthropic agent, SQLite, mock adapters
+backend/              FastAPI API, Groq agent, SQLite, mock adapters
 docs/api-contract.md  Shared API contract and mock/integration notes
 ```

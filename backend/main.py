@@ -1,4 +1,4 @@
-"""RakShak AI Phase 3B API with a live Anthropic agent and clearly marked mocks."""
+"""RakShak AI Phase 3B API with a live Groq agent and clearly marked mocks."""
 
 import asyncio
 import os
@@ -35,7 +35,7 @@ import psp_mock
 
 def create_app(
     db_path: str | Path | None = None,
-    anthropic_client=None,
+    llm_client=None,
     model_name: str | None = None,
 ) -> FastAPI:
     database = Database(db_path)
@@ -46,7 +46,7 @@ def create_app(
     )
     agent_service = AgentService(
         database,
-        client=anthropic_client,
+        client=llm_client,
         model_name=model_name,
         files_dir=files_dir,
     )
