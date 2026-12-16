@@ -546,6 +546,8 @@ export default function App() {
   const [dossierData, setDossierData] = useState(null);
   const [dossierLoading, setDossierLoading] = useState(false);
   const [dossierError, setDossierError] = useState("");
+  const [dossierConfirmed, setDossierConfirmed] = useState(false);
+  const [dossierConfirming, setDossierConfirming] = useState(false);
   const [submission, setSubmission] = useState(null);
   const [toast, setToast] = useState(null);
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -603,10 +605,11 @@ export default function App() {
   };
 
   const finishVoiceFlow = async (meta) => {
-    setDossierMeta({ ...meta, transaction: transactions[0] });
+    setDossierMeta({ ...meta, transaction: transactions[0], transactions });
     setDossierData(null);
     setDossierError("");
     setDossierLoading(true);
+    setDossierConfirmed(false);
     setSubmission(null);
     navigate("dossier");
     try {
@@ -620,7 +623,50 @@ export default function App() {
     }
   };
 
+  const selectDossierTransaction = async (utr) => {
+    if (!dossierMeta?.sessionId) return false;
+    setDossierLoading(true);
+    setDossierError("");
+    try {
+      const updated = await api.selectDossierTransaction(dossierMeta.sessionId, utr);
+      setDossierData(updated);
+      const selected = transactions.find((transaction) => transaction.utr === utr);
+      if (selected) {
+        setDossierMeta((current) => ({ ...current, transaction: selected }));
+      }
+      setDossierConfirmed(false);
+      setSubmission(null);
+      showToast(t.transactionUpdated, "success");
+      return true;
+    } catch {
+      setDossierError(t.transactionUpdateError);
+      showToast(t.transactionUpdateError, "error");
+      return false;
+    } finally {
+      setDossierLoading(false);
+    }
+  };
+
+  const confirmDossierDetails = async (utr) => {
+    if (!dossierMeta?.sessionId) return false;
+    setDossierConfirming(true);
+    setDossierError("");
+    try {
+      const result = await api.confirmDossier(dossierMeta.sessionId, utr);
+      setDossierConfirmed(Boolean(result.confirmed));
+      if (result.confirmed) showToast(t.detailsConfirmationSaved, "success");
+      return Boolean(result.confirmed);
+    } catch {
+      setDossierError(t.detailsConfirmationError);
+      showToast(t.detailsConfirmationError, "error");
+      return false;
+    } finally {
+      setDossierConfirming(false);
+    }
+  };
+
   const submitDossier = () => {
+    if (!dossierConfirmed) return;
     const reference = `MOCK-UDIR-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
     setSubmission({ reference });
     showToast(t.submissionSimulated, "success");
@@ -634,6 +680,8 @@ export default function App() {
     setDossierMeta(null);
     setDossierData(null);
     setDossierError("");
+    setDossierConfirmed(false);
+    setDossierConfirming(false);
     setSubmission(null);
     setResetKey((value) => value + 1);
     setToast(null);
@@ -675,6 +723,10 @@ export default function App() {
             error={dossierError}
             summary={dossierMeta}
             submission={submission}
+            detailsConfirmed={dossierConfirmed}
+            confirming={dossierConfirming}
+            onConfirmDetails={confirmDossierDetails}
+            onWrongTransaction={selectDossierTransaction}
             onBack={() => navigate("home")}
             onSubmit={submitDossier}
           />

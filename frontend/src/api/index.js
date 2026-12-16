@@ -31,6 +31,16 @@ export const revokeMandates = (body) => useMock
 export const createDossier = (sessionId) => useMock
   ? mock.createDossier(sessionId)
   : request(`/api/dossier/${encodeURIComponent(sessionId)}`, { method: "POST" });
+export const selectDossierTransaction = (sessionId, utr) => useMock
+  ? mock.selectDossierTransaction(sessionId, utr)
+  : request(`/api/dossier/${encodeURIComponent(sessionId)}/select-transaction`, {
+    method: "POST", body: JSON.stringify({ utr }),
+  });
+export const confirmDossier = (sessionId, utr) => useMock
+  ? mock.confirmDossier(sessionId, utr)
+  : request(`/api/dossier/${encodeURIComponent(sessionId)}/confirm`, {
+    method: "POST", body: JSON.stringify({ utr }),
+  });
 export const precheck = (body) => useMock
   ? mock.precheck(body)
   : request("/api/precheck", { method: "POST", body: JSON.stringify(body) });
