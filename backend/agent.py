@@ -186,7 +186,7 @@ class AgentService:
     ):
         self.database = database
         self._client = client
-        self.model_name = model_name or os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+        self.model_name = model_name or os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
         self._sessions: dict[str, AgentSession] = {}
         self._sessions_lock = Lock()
         self.dossiers = DossierService(

@@ -11,7 +11,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set your Groq Console key as `GROQ_API_KEY` and optionally override `GROQ_MODEL` in `.env`. The default model is `llama-3.3-70b-versatile`; choose a currently available Groq model with tool-calling support in your Groq Console. `TRANSCRIPT_RETENTION_MINUTES` defaults to `1440`; the process purges idle in-memory transcripts every 24 hours. Start the API:
+Set your Groq Console key as `GROQ_API_KEY` and optionally override `GROQ_MODEL` in `.env`. The default is `openai/gpt-oss-20b`, which supports tool use on Groq's developer plan. Model access and pricing can change; check Groq Console if a request returns an authorization or model error. `TRANSCRIPT_RETENTION_MINUTES` defaults to `1440`; the process purges idle in-memory transcripts every 24 hours. Start the API:
 
 ```powershell
 python -m uvicorn main:app --reload --port 8000
