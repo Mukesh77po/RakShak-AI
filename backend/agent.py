@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent_prompts import CLASSIFIER_SYSTEM_PROMPT, SYSTEM_PROMPT
 from database import Database, utc_now
-from dossier import DossierNotReady, DossierService
+from dossier import DossierDetailsMismatch, DossierNotReady, DossierService, TransactionNotFound
 import psp_mock
 from privacy import redact_sensitive_data
 from risk import score_precheck
@@ -451,6 +451,43 @@ class AgentService:
             context.dossier_ready = True
             context.last_activity_at = time.time()
             return artifact
+
+    def select_dossier_transaction(self, session_id: str, utr: str) -> dict[str, Any]:
+        with self._sessions_lock:
+            context = self._sessions.get(session_id)
+        if context is None:
+            raise DossierNotReady("No in-memory triage session exists for this correction")
+        with context.lock:
+            if not context.frozen or not context.mandates_revoked or not self._can_contain(context):
+                raise DossierNotReady("Complete high-confidence containment before correcting the draft")
+            transaction = self.database.get_transaction(utr.upper())
+            if transaction is None:
+                raise TransactionNotFound("That UTR is not in the mock transaction history")
+            dossier = self.dossiers.replace_transaction(session_id, context, transaction)
+            context.transaction = transaction
+            context.dossier_ready = True
+            context.last_activity_at = time.time()
+            return dossier
+
+    def confirm_dossier(self, session_id: str, utr: str) -> dict[str, Any]:
+        artifact = self.database.get_dossier_for_session(session_id)
+        if artifact is None:
+            raise DossierNotReady("Generate a dossier before confirming its details")
+        current_utr = artifact["udir_payload"]["utr"]
+        if utr.casefold() != current_utr.casefold():
+            raise DossierDetailsMismatch("Confirm the UTR currently shown in the dossier")
+        if not (
+            self.database.has_session_action(session_id, "freeze_outgoing")
+            and self.database.has_session_action(session_id, "revoke_mandates")
+            and self.database.has_session_action(session_id, "dossier_generated")
+        ):
+            raise DossierNotReady("The draft is missing required containment or transaction steps")
+        timestamp = self.database.record_event(
+            session_id,
+            "dossier_confirmed",
+            {"utr": current_utr, "user_confirmed": True},
+        )
+        return {"confirmed": True, "ts": timestamp}
 
     def score_precheck(self, request: Any) -> dict[str, Any]:
         return score_precheck(
