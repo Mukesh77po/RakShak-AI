@@ -4,3 +4,4 @@ __pycache__/
 *.py[cod]
 rakshak.db
 .venv/
+generated_files/

@@ -95,15 +95,41 @@ Response:
 {
   "udir_payload": {},
   "cyber_report": {},
-  "pdf_url": "mock://dossier/session-id.pdf"
+  "pdf_url": "http://localhost:8000/files/0123456789abcdef0123456789abcdef.pdf"
 }
 ```
 
+The UDIR-shaped payload and 1930/cybercrime.gov.in-aligned incident report are illustrative mock schemas, not official submissions. `POST /api/dossier/{session_id}` is idempotent for a session. Download the generated PDF from the returned absolute URL, served by `/files/{id}.pdf`.
+
 ### `POST /api/precheck`
 
-Request: `{ "payee_vpa": "newpayee@okbank", "amount": 15000, "on_call": true }`
+Required request fields: `payee_vpa`, `amount`, `on_call`.
 
-Response: `{ "risk": "high", "reasons": [], "warn_text": "Please verify this payment.", "lang": "hi" }`
+Optional additive request fields: `urgency_text` (up to 500 characters) and `lang` (`hi | kn | ta | en`). Existing clients can omit them; `lang` then defaults to the seeded user's language. `urgency_text` is the user's preceding speech/text to assess urgency language.
+
+Example:
+
+```json
+{
+  "payee_vpa": "newpayee@okbank",
+  "amount": 15000,
+  "on_call": true,
+  "urgency_text": "Bhaiya jaldi bhejo, call mat kaato",
+  "lang": "hi"
+}
+```
+
+Response: `{ "risk": "high", "reasons": ["first_time_payee", "active_call", "amount_above_average", "urgency_language"], "warn_text": "कॉल पर जल्दी में भुगतान न करें—पहले प्राप्तकर्ता की पुष्टि करें।", "lang": "hi" }`
+
+### `POST /api/sessions/{session_id}/mark-legit`
+
+Simulates the user later confirming that a previously frozen payment was legitimate. A freeze event must exist for the session.
+
+Response: `{ "marked_legit": true, "ts": "2026-01-01T12:00:00Z" }`
+
+### `GET /files/{dossier_id}.pdf`
+
+Returns a generated PDF with a containment timeline and the footer `Prototype - simulated filing`.
 
 ### `GET /api/metrics`
 
@@ -112,6 +138,8 @@ Response: `{ "sessions": 0, "median_ttcf_sec": 0, "containment_rate": 0, "false_
 ## Prototype privacy and integration notes
 
 - The client must obtain explicit consent before microphone capture or financial actions. The backend receives transcribed text only, never audio, and does not persist raw utterances.
-- Only dispute/action metadata is stored locally. Session action timestamps are recorded in SQLite `session_events` for TTCF measurement; stored session identifiers are SHA-256 digests, and utterance transcripts remain in memory only.
+- Only redacted dispute/action metadata is stored locally. Session action timestamps are recorded in SQLite `session_events` for TTCF measurement; stored session identifiers are SHA-256 digests, and utterance transcripts remain in bounded process memory until the retention purge.
 - `psp_mock.py` and `udir_mock.py` are explicitly mock adapters and must be replaced only through authorized integrations.
-- Phase 1B implements `/api/user/me`, `/api/transactions`, `/api/actions/freeze`, and `/api/actions/revoke-mandates`. Phase 2B additionally implements `/api/agent/message`; dossier generation remains a tool stub, and `/api/dossier/{session_id}`, `/api/precheck`, and `/api/metrics` are reserved for later phases.
+- `risk_mock.py` contains a tiny synthetic payee blacklist; risk results are prototype warnings, not payment authorization.
+- TTCF is measured from the first `agent_open` to `dossier_generated` event. Containment rate uses sessions frozen; false-positive rate uses frozen sessions later marked legitimate.
+- `/api/precheck` adds optional `urgency_text` and `lang` fields beyond the original shared request shape. Member A should send them when available; existing clients remain valid.
