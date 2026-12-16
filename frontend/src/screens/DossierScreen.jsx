@@ -1,8 +1,9 @@
 import { useState } from "react";
 import {
-  ArrowLeft, Check, CheckCircle2, Download, FileJson2, FileText, ShieldAlert,
+  ArrowLeft, BadgeCheck, Check, CheckCircle2, Download, FileJson2, FileText, ShieldAlert, Volume2,
 } from "lucide-react";
 import { useLanguage } from "../context/LanguageContext.jsx";
+import { languages } from "../i18n.js";
 
 const money = (value) => new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", maximumFractionDigits: 0,
@@ -86,16 +87,28 @@ function DossierSkeleton() {
 }
 
 export default function DossierScreen({
-  data, loading, error, summary: sourceSummary, submission, onBack, onSubmit,
+  data,
+  loading,
+  error,
+  summary: sourceSummary,
+  submission,
+  detailsConfirmed,
+  confirming,
+  onConfirmDetails,
+  onWrongTransaction,
+  onBack,
+  onSubmit,
 }) {
   const { lang, t } = useLanguage();
   const [activeTab, setActiveTab] = useState("udir");
   const [showRaw, setShowRaw] = useState(false);
+  const [showTransactionPicker, setShowTransactionPicker] = useState(false);
+  const [selectingUtr, setSelectingUtr] = useState("");
   const payload = data?.udir_payload || {};
   const cyber = data?.cyber_report || {};
   const fraudType = sourceSummary?.fraudType || payload.fraud_type || "fake_qr_collect";
   const fraudLabel = t[`fraud_${fraudType}`] || readableKey(fraudType);
-  const timestamp = payload.ts || sourceSummary?.transaction?.ts || new Date().toISOString();
+  const timestamp = payload.txn_timestamp || payload.ts || sourceSummary?.transaction?.ts || new Date().toISOString();
   const summary = {
     fraudLabel,
     amount: payload.amount ?? sourceSummary?.transaction?.amount ?? 15000,
@@ -105,6 +118,29 @@ export default function DossierScreen({
   };
   const shownPayload = activeTab === "udir" ? payload : cyber;
   const json = JSON.stringify(shownPayload, null, 2);
+  const otherTransactions = (sourceSummary?.transactions || [])
+    .filter((transaction) => transaction.utr !== summary.utr);
+
+  const readUtrAloud = () => {
+    if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== "function") return;
+    const digits = String(summary.utr).replace(/\D/g, "");
+    const groups = digits.match(/.{1,4}/g)?.join(", ") || summary.utr;
+    const utterance = new window.SpeechSynthesisUtterance(`${t.utr}. ${groups}`);
+    utterance.lang = languages.find((item) => item.code === lang)?.speech || "en-IN";
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const chooseTransaction = async (utr) => {
+    if (!onWrongTransaction || selectingUtr) return;
+    setSelectingUtr(utr);
+    try {
+      const updated = await onWrongTransaction(utr);
+      if (updated) setShowTransactionPicker(false);
+    } finally {
+      setSelectingUtr("");
+    }
+  };
 
   const handleDownload = (event) => {
     const pdfUrl = data?.pdf_url || "";
@@ -144,6 +180,75 @@ export default function DossierScreen({
             </div>
           </section>
 
+          <section className="verify-details-card" aria-labelledby="verify-details-title">
+            <div className="verify-details-heading">
+              <div>
+                <span className="eyebrow">{t.evidenceCheck}</span>
+                <h2 id="verify-details-title">{t.verifyDetailsTitle}</h2>
+              </div>
+              <span className={detailsConfirmed ? "verification-status verified" : "verification-status"}>
+                {detailsConfirmed ? <BadgeCheck size={14} /> : <ShieldAlert size={14} />}
+                {detailsConfirmed ? t.detailsConfirmed : t.needsReview}
+              </span>
+            </div>
+            <div className="verified-detail-grid">
+              <VerifiedDetail label={t.utr} value={summary.utr} source={t.sourceFetchedMock} />
+              <VerifiedDetail label={t.amount} value={money(summary.amount)} source={t.sourceFetchedMock} />
+              <VerifiedDetail label={t.beneficiaryVpa} value={summary.vpa} source={t.sourceFetchedMock} />
+              <VerifiedDetail label={t.transactionTime} value={summary.time} source={t.sourceFetchedMock} />
+              <VerifiedDetail label={t.incidentType} value={fraudLabel} source={t.sourceAiClassification} />
+            </div>
+            <div className="utr-readback-row">
+              <span>{t.utrReadbackHint}</span>
+              <button className="utr-readback-button" onClick={readUtrAloud} disabled={!summary.utr}>
+                <Volume2 size={14} />{t.readUtrAloud}
+              </button>
+            </div>
+            <div className="transaction-correction">
+              <button
+                className="wrong-transaction-button"
+                onClick={() => setShowTransactionPicker((visible) => !visible)}
+                aria-expanded={showTransactionPicker}
+              >
+                {t.wrongTransaction}
+              </button>
+              {showTransactionPicker && (
+                <div className="transaction-choice-list">
+                  <strong>{t.chooseCorrectTransaction}</strong>
+                  {otherTransactions.length ? otherTransactions.map((transaction) => (
+                    <button
+                      className="transaction-choice"
+                      key={transaction.utr}
+                      onClick={() => chooseTransaction(transaction.utr)}
+                      disabled={Boolean(selectingUtr)}
+                    >
+                      <span><b>{transaction.utr}</b><small>{transaction.payee_vpa} · {new Date(transaction.ts).toLocaleString()}</small></span>
+                      <span className="transaction-choice-amount">{money(transaction.amount)}</span>
+                      {selectingUtr === transaction.utr && <span className="button-spinner" />}
+                    </button>
+                  )) : <p className="no-alternative-transactions">{t.noAlternativeTransactions}</p>}
+                </div>
+              )}
+            </div>
+            {detailsConfirmed ? (
+              <div className="confirmed-details-note" role="status">
+                <CheckCircle2 size={15} />{t.detailsConfirmationSaved}
+              </div>
+            ) : (
+              <>
+                <button
+                  className="confirm-details-button"
+                  onClick={() => onConfirmDetails?.(summary.utr)}
+                  disabled={loading || confirming || !summary.utr}
+                >
+                  {confirming ? <span className="button-spinner" /> : <CheckCircle2 size={16} />}
+                  {confirming ? t.confirmingDetails : t.confirmDetails}
+                </button>
+                <p className="confirm-details-hint">{t.confirmDetailsHint}</p>
+              </>
+            )}
+          </section>
+
           {error && <div className="dossier-error"><ShieldAlert size={15} />{error}</div>}
           <section className="payload-card">
             <div className="payload-tabs" role="tablist" aria-label={t.dossierTabs}>
@@ -173,15 +278,25 @@ export default function DossierScreen({
               <div><strong>{t.submissionSuccess}</strong><span>{t.mockReference}: <b>{submission.reference}</b></span></div>
             </section>
           ) : (
-            <button className="submit-dossier-button" onClick={onSubmit} disabled={loading}>
+            <button className="submit-dossier-button" onClick={onSubmit} disabled={loading || !detailsConfirmed}>
               <Check size={19} />{t.submitOneTap}
             </button>
           )}
-          <p className="submission-note">{t.submissionNotSent}</p>
+          <p className="submission-note">{detailsConfirmed ? t.submissionNotSent : t.confirmBeforeSubmission}</p>
         </>
       )}
       <button className="reset-inline-link" onClick={onBack}>{t.home}</button>
     </main>
+  );
+}
+
+function VerifiedDetail({ label, value, source }) {
+  return (
+    <div className="verified-detail">
+      <span>{label}</span>
+      <strong>{value || "—"}</strong>
+      <small>{source}</small>
+    </div>
   );
 }
 

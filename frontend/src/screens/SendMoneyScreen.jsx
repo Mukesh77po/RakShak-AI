@@ -14,10 +14,10 @@ function warningLanguage(code) {
   return languages.find((item) => item.code === code)?.speech || "en-IN";
 }
 
-function WarningModal({ amount, vpa, onCall, onKnowThem, onCancel }) {
+function WarningModal({ amount, vpa, onCall, warnText, reasons = [], onKnowThem, onCancel }) {
   const { lang, t } = useLanguage();
   const amountLabel = money(amount);
-  const warning = (onCall ? t.warnCallPayment : t.warnUnverifiedPayment)
+  const warning = warnText || (onCall ? t.warnCallPayment : t.warnUnverifiedPayment)
     .replace("{amount}", amountLabel)
     .replace("{vpa}", vpa);
 
@@ -42,6 +42,14 @@ function WarningModal({ amount, vpa, onCall, onKnowThem, onCancel }) {
         <span className="risk-prototype-tag">{t.mockRiskFixture}</span>
         <h1 id="risk-warning-title">{t.pauseAndCheck}</h1>
         <p className="risk-warning-copy">{warning}</p>
+        {reasons.length > 0 && (
+          <div className="warning-reasons">
+            <strong>{t.whyThisWarning}</strong>
+            {reasons.map((reason) => (
+              <span key={reason}>{t[`riskReason_${reason}`] || reason.replaceAll("_", " ")}</span>
+            ))}
+          </div>
+        )}
         <div className="risk-transfer-preview">
           <span>{t.toRecipient}</span><strong>{vpa}</strong>
           <span>{t.amount}</span><strong>{amountLabel}</strong>
@@ -62,12 +70,19 @@ export default function SendMoneyScreen({ onBack, onToast }) {
   const [payeeVpa, setPayeeVpa] = useState("");
   const [amount, setAmount] = useState("12000");
   const [onCall, setOnCall] = useState(true);
+  const [urgencyText, setUrgencyText] = useState("");
   const [checking, setChecking] = useState(false);
   const [riskResult, setRiskResult] = useState(null);
   const [warningOpen, setWarningOpen] = useState(false);
   const [acknowledgedRisk, setAcknowledgedRisk] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
   const [error, setError] = useState("");
+
+  const resetRiskDecision = () => {
+    setRiskResult(null);
+    setAcknowledgedRisk(false);
+    setWarningOpen(false);
+  };
 
   const checkRisk = async () => {
     const numericAmount = Number(amount);
@@ -85,6 +100,8 @@ export default function SendMoneyScreen({ onBack, onToast }) {
         payee_vpa: payeeVpa.trim(),
         amount: numericAmount,
         on_call: onCall,
+        urgency_text: urgencyText.trim() || undefined,
+        lang,
       });
       setRiskResult(result);
       if (String(result.risk).toLowerCase() === "high") {
@@ -122,21 +139,43 @@ export default function SendMoneyScreen({ onBack, onToast }) {
           id="recipient-vpa"
           className="form-input"
           value={payeeVpa}
-          onChange={(event) => { setPayeeVpa(event.target.value); setPaymentComplete(false); }}
+          onChange={(event) => { setPayeeVpa(event.target.value); setPaymentComplete(false); resetRiskDecision(); }}
           placeholder="name@bank"
           autoComplete="off"
           inputMode="email"
         />
         <label className="form-label" htmlFor="payment-amount">{t.amount}</label>
-        <div className="amount-input-wrap"><span>₹</span><input id="payment-amount" className="form-input" type="number" min="1" step="1" value={amount} onChange={(event) => { setAmount(event.target.value); setPaymentComplete(false); }} /></div>
+        <div className="amount-input-wrap"><span>₹</span><input id="payment-amount" className="form-input" type="number" min="1" step="1" value={amount} onChange={(event) => { setAmount(event.target.value); setPaymentComplete(false); resetRiskDecision(); }} /></div>
+        <label className="form-label" htmlFor="urgency-text">{t.urgencyTextLabel}</label>
+        <textarea
+          id="urgency-text"
+          className="form-input urgency-text-input"
+          value={urgencyText}
+          maxLength={500}
+          onChange={(event) => { setUrgencyText(event.target.value); resetRiskDecision(); }}
+          placeholder={t.urgencyTextPlaceholder}
+          rows={2}
+        />
         <label className="call-toggle-row" htmlFor="on-call-toggle">
           <span className="call-toggle-icon"><PhoneCall size={16} /></span>
           <span className="call-toggle-copy"><strong>{t.onCallLabel}</strong><small>{t.onCallHint}</small></span>
-          <input id="on-call-toggle" type="checkbox" checked={onCall} onChange={(event) => setOnCall(event.target.checked)} />
+          <input id="on-call-toggle" type="checkbox" checked={onCall} onChange={(event) => { setOnCall(event.target.checked); resetRiskDecision(); }} />
           <span className="toggle-track" aria-hidden="true"><span /></span>
         </label>
         {error && <p className="inline-error">{error}</p>}
-        {riskResult && <div className={`risk-result-strip risk-${String(riskResult.risk).toLowerCase()}`}><ShieldAlert size={15} /><span>{t.riskResultLabel}: <strong>{t[`risk_${String(riskResult.risk).toLowerCase()}`] || riskResult.risk}</strong> · {t.mockRiskFixture}</span></div>}
+        {riskResult && (
+          <div className={`risk-result-panel risk-${String(riskResult.risk).toLowerCase()}`}>
+            <div className="risk-result-strip"><ShieldAlert size={15} /><span>{t.riskResultLabel}: <strong>{t[`risk_${String(riskResult.risk).toLowerCase()}`] || riskResult.risk}</strong> · {t.mockRiskFixture}</span></div>
+            {riskResult.reasons?.length > 0 && (
+              <div className="risk-reasons">
+                <strong>{t.whyThisWarning}</strong>
+                <ul>{riskResult.reasons.map((reason) => (
+                  <li key={reason}>{t[`riskReason_${reason}`] || reason.replaceAll("_", " ")}</li>
+                ))}</ul>
+              </div>
+            )}
+          </div>
+        )}
         <button className="precheck-button" onClick={checkRisk} disabled={checking || paymentComplete}>
           {checking ? <span className="button-spinner" /> : <ShieldAlert size={17} />}
           {checking ? t.checkingPayment : t.checkBeforePay}
@@ -154,6 +193,8 @@ export default function SendMoneyScreen({ onBack, onToast }) {
           amount={amount}
           vpa={payeeVpa}
           onCall={onCall}
+          warnText={riskResult?.warn_text}
+          reasons={riskResult?.reasons || []}
           onKnowThem={() => { setWarningOpen(false); setAcknowledgedRisk(true); }}
           onCancel={() => { setWarningOpen(false); setAcknowledgedRisk(false); onToast(t.paymentCancelled, "info"); }}
         />
