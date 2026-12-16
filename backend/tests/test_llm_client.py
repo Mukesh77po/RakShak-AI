@@ -34,17 +34,13 @@ def fake_response(*, text=None, tool_call=None):
 def test_groq_adapter_translates_forced_tool_and_parses_arguments():
     raw = FakeGroqClient(
         fake_response(
-            tool_call=(
-                "classification_result",
-                {
+            text=json.dumps({
                     "intent": "report_fraud",
                     "fraud_type": "fake_qr_collect",
                     "severity": "high",
                     "confidence": 0.97,
                     "clarifying_question": "Which payment?",
-                },
-                "call-1",
-            )
+                })
         )
     )
     client = GroqLLMClient(raw)
@@ -63,12 +59,12 @@ def test_groq_adapter_translates_forced_tool_and_parses_arguments():
         tool_choice={"type": "tool", "name": "classification_result"},
     )
 
-    assert raw.last_request["tool_choice"] == {
-        "type": "function",
-        "function": {"name": "classification_result"},
-    }
+    assert raw.last_request["response_format"]["type"] == "json_schema"
+    assert raw.last_request["response_format"]["json_schema"]["name"] == "classification_result"
+    assert raw.last_request["response_format"]["json_schema"]["strict"] is True
     assert raw.last_request["max_completion_tokens"] == 200
-    assert raw.last_request["tools"][0]["function"]["parameters"]["type"] == "object"
+    assert "tools" not in raw.last_request
+    assert "tool_choice" not in raw.last_request
     assert raw.last_request["messages"][-1] == {"role": "user", "content": "I lost money"}
     assert response.content[0].type == "tool_use"
     assert response.content[0].input["confidence"] == 0.97

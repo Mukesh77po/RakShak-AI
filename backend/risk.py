@@ -33,7 +33,7 @@ RISK_TOOL = {
                 },
             },
             "urgency_language": {"type": "boolean"},
-            "warn_text": {"type": "string", "minLength": 1, "maxLength": 220},
+            "warn_text": {"type": "string"},
         },
         "required": ["risk", "reasons", "urgency_language", "warn_text"],
         "additionalProperties": False,
