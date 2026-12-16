@@ -56,19 +56,24 @@ Response:
 
 ```json
 {
-  "reply_text": "I can help secure your account.",
+  "reply_text": "मैं आपके खाते को सुरक्षित करने में मदद कर रहा हूँ।",
   "lang": "hi",
   "intent": "report_fraud",
   "fraud_type": "fake_qr_collect",
   "severity": "high",
   "tool_calls": [
-    { "name": "freeze_outgoing", "args": {}, "status": "complete", "ts": "2026-01-01T12:00:00Z" }
+    {
+      "name": "freeze_transfers",
+      "args": { "session_id": "sess-123" },
+      "status": "completed",
+      "ts": "2026-01-01T12:00:00Z"
+    }
   ],
   "state": "containing"
 }
 ```
 
-Session state is one of `listening | triaging | containing | filing | done`. Agent/LLM functionality is not part of backend Phase 1B.
+Session state is one of `listening | triaging | containing | filing | done`. In Phase 2B this endpoint uses Anthropic tool calling; conversation history is kept in process memory only.
 
 ### `POST /api/actions/freeze`
 
@@ -106,7 +111,7 @@ Response: `{ "sessions": 0, "median_ttcf_sec": 0, "containment_rate": 0, "false_
 
 ## Prototype privacy and integration notes
 
-- The consent interaction belongs in the client before microphone capture or actions. This backend does not receive or persist audio or raw utterances.
-- Only dispute/action metadata is stored locally. Session action timestamps are recorded in SQLite `session_events` for TTCF measurement.
+- The client must obtain explicit consent before microphone capture or financial actions. The backend receives transcribed text only, never audio, and does not persist raw utterances.
+- Only dispute/action metadata is stored locally. Session action timestamps are recorded in SQLite `session_events` for TTCF measurement; stored session identifiers are SHA-256 digests, and utterance transcripts remain in memory only.
 - `psp_mock.py` and `udir_mock.py` are explicitly mock adapters and must be replaced only through authorized integrations.
-- Phase 1B implements `/api/user/me`, `/api/transactions`, `/api/actions/freeze`, and `/api/actions/revoke-mandates`. The remaining contract endpoints are reserved for later phases.
+- Phase 1B implements `/api/user/me`, `/api/transactions`, `/api/actions/freeze`, and `/api/actions/revoke-mandates`. Phase 2B additionally implements `/api/agent/message`; dossier generation remains a tool stub, and `/api/dossier/{session_id}`, `/api/precheck`, and `/api/metrics` are reserved for later phases.

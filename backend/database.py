@@ -1,5 +1,6 @@
 """Small SQLite persistence layer. Audio and raw user utterances are never stored."""
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -207,6 +208,21 @@ class Database:
             result.append(transaction)
         return result
 
+    def get_transaction(self, utr: str) -> dict[str, Any] | None:
+        """Fetch one exact UTR; never fabricate a transaction when it is absent."""
+        with self.session() as connection:
+            row = connection.execute(
+                """SELECT utr, payee_vpa, payee_name, amount, ts, status, category,
+                          is_first_time_payee
+                   FROM transactions WHERE utr = ?""",
+                (utr,),
+            ).fetchone()
+        if row is None:
+            return None
+        transaction = dict(row)
+        transaction["is_first_time_payee"] = bool(transaction["is_first_time_payee"])
+        return transaction
+
     def freeze_outgoing(self) -> None:
         with self.session() as connection:
             connection.execute("UPDATE account_controls SET outgoing_frozen = 1 WHERE id = 1")
@@ -229,10 +245,17 @@ class Database:
 
     def record_event(self, session_id: str, action: str, details: dict[str, Any]) -> str:
         timestamp = utc_now()
+        # The stable digest supports TTCF grouping without persisting a raw client-
+        # supplied session identifier that could accidentally contain a phone number.
+        session_key = self.session_key(session_id)
         with self.session() as connection:
             connection.execute(
                 """INSERT INTO session_events (session_id, action, details_json, ts)
                    VALUES (?, ?, ?, ?)""",
-                (session_id, action, json.dumps(details, separators=(",", ":")), timestamp),
+                (session_key, action, json.dumps(details, separators=(",", ":")), timestamp),
             )
         return timestamp
+
+    @staticmethod
+    def session_key(session_id: str) -> str:
+        return hashlib.sha256(session_id.encode("utf-8")).hexdigest()
