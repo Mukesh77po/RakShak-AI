@@ -4,6 +4,10 @@ Shared source of truth for the frontend and backend. Amounts are INR. Timestamps
 
 ## Endpoints
 
+### `GET /health`
+
+Local server liveness probe: `{ "ok": true }`.
+
 ### `GET /api/user/me`
 
 ```json

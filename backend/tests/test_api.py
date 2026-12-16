@@ -11,6 +11,21 @@ def make_client(tmp_path):
     return TestClient(app)
 
 
+def test_health_and_vite_cors_preflight(tmp_path):
+    with make_client(tmp_path) as client:
+        assert client.get("/health").json() == {"ok": True}
+        for origin in ("http://localhost:3001", "http://localhost:5173"):
+            response = client.options(
+                "/api/user/me",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+            assert response.status_code == 200
+            assert response.headers["access-control-allow-origin"] == origin
+
+
 def test_fetch_user_and_transactions(tmp_path):
     with make_client(tmp_path) as client:
         user = client.get("/api/user/me")
