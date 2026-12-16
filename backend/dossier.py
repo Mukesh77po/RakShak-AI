@@ -1,6 +1,7 @@
 """Mock UDIR/cybercrime dossier generation and PDF rendering."""
 
 import json
+import os
 import uuid
 from html import escape
 from pathlib import Path
@@ -21,6 +22,14 @@ import udir_mock
 
 class DossierNotReady(RuntimeError):
     """The agent has not completed safe containment and transaction lookup yet."""
+
+
+class TransactionNotFound(RuntimeError):
+    """The requested UTR is not present in the mock transaction store."""
+
+
+class DossierDetailsMismatch(RuntimeError):
+    """The user is confirming a UTR other than the current draft's UTR."""
 
 
 NARRATIVE_SYSTEM_PROMPT = """\
@@ -128,27 +137,9 @@ class DossierService:
             raise DossierNotReady("Complete high-confidence containment and transaction lookup first")
 
         transaction = context.transaction
-        fraud_type = context.classification["fraud_type"]
         timeline = self._action_timeline(self.database.get_session_events(session_id))
-        narrative = self._write_narrative(context.user_evidence, transaction, fraud_type)
         dossier_id = uuid.uuid4().hex
-        udir_payload = udir_mock.build_udir_payload(transaction, fraud_type)
-        cyber_report = {
-            "mock": True,
-            "provider": "MOCK_I4C_1930_CYBERCRIME_REPORT",
-            "schema_note": "Illustrative 1930/cybercrime.gov.in-aligned prototype fields; not an official schema.",
-            "incident_type": fraud_type,
-            "incident_date_time": transaction["ts"],
-            "transaction_utr": transaction["utr"],
-            "suspect_vpa": udir_payload["payee_vpa"],
-            "amount_lost": transaction["amount"],
-            "narrative": narrative,
-            "summary_of_actions": timeline,
-            "attachments": udir_payload["attachments"],
-        }
-        # Persist only redacted report metadata, never the source conversation.
-        udir_payload = redact_sensitive_data(udir_payload)
-        cyber_report = redact_sensitive_data(cyber_report)
+        udir_payload, cyber_report = self._build_payloads(context, transaction, timeline)
         filename = f"{dossier_id}.pdf"
         self.files_dir.mkdir(parents=True, exist_ok=True)
         self._render_pdf(
@@ -171,6 +162,73 @@ class DossierService:
             {"dossier_id": dossier_id, "utr": transaction["utr"], "mock": True},
         )
         return self._response(artifact)
+
+    def replace_transaction(
+        self,
+        session_id: str,
+        context: Any,
+        transaction: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Rebuild the same draft from a transaction the user explicitly selected."""
+        existing = self.database.get_dossier_for_session(session_id)
+        if existing is None:
+            raise DossierNotReady("Generate the draft dossier before correcting its transaction")
+        old_utr = existing["udir_payload"]["utr"]
+        if old_utr == transaction["utr"]:
+            return self._response(existing)
+
+        timeline = self._action_timeline(self.database.get_session_events(session_id))
+        udir_payload, cyber_report = self._build_payloads(context, transaction, timeline)
+        pdf_path = self.files_dir / existing["pdf_filename"]
+        temp_path = self.files_dir / f".{existing['dossier_id']}.tmp.pdf"
+        self.files_dir.mkdir(parents=True, exist_ok=True)
+        self._render_pdf(
+            temp_path,
+            existing["dossier_id"],
+            udir_payload,
+            cyber_report,
+            timeline,
+        )
+        os.replace(temp_path, pdf_path)
+        artifact = self.database.update_dossier(session_id, udir_payload, cyber_report)
+        if artifact is None:
+            raise DossierNotReady("The dossier draft no longer exists")
+        self.database.record_event(
+            session_id,
+            "transaction_selected",
+            {"previous_utr": old_utr, "selected_utr": transaction["utr"]},
+        )
+        self.database.record_event(
+            session_id,
+            "dossier_generated",
+            {"dossier_id": artifact["dossier_id"], "utr": transaction["utr"], "mock": True},
+        )
+        return self._response(artifact)
+
+    def _build_payloads(
+        self,
+        context: Any,
+        transaction: dict[str, Any],
+        timeline: list[dict[str, str]],
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        fraud_type = context.classification["fraud_type"]
+        narrative = self._write_narrative(context.user_evidence, transaction, fraud_type)
+        udir_payload = udir_mock.build_udir_payload(transaction, fraud_type)
+        cyber_report = {
+            "mock": True,
+            "provider": "MOCK_I4C_1930_CYBERCRIME_REPORT",
+            "schema_note": "Illustrative 1930/cybercrime.gov.in-aligned prototype fields; not an official schema.",
+            "incident_type": fraud_type,
+            "incident_date_time": transaction["ts"],
+            "transaction_utr": transaction["utr"],
+            "suspect_vpa": udir_payload["payee_vpa"],
+            "amount_lost": transaction["amount"],
+            "narrative": narrative,
+            "summary_of_actions": timeline,
+            "attachments": udir_payload["attachments"],
+        }
+        # Persist only redacted report metadata, never the source conversation.
+        return redact_sensitive_data(udir_payload), redact_sensitive_data(cyber_report)
 
     @staticmethod
     def _response(artifact: dict[str, Any]) -> dict[str, Any]:

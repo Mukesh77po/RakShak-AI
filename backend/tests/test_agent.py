@@ -90,6 +90,11 @@ def test_agent_tool_loop_containment_order_and_mock_dossier(tmp_path):
         dossier_response = client.post("/api/dossier/demo-session")
         assert dossier_response.status_code == 200
         assert dossier_response.json()["pdf_url"].startswith("http://testserver/files/")
+        confirmation = client.post(
+            "/api/dossier/demo-session/confirm",
+            json={"utr": dossier_response.json()["udir_payload"]["utr"]},
+        )
+        assert confirmation.status_code == 200
         pdf_response = client.get(dossier_response.json()["pdf_url"])
         mark_legit = client.post("/api/sessions/demo-session/mark-legit")
         assert mark_legit.status_code == 200
@@ -164,8 +169,13 @@ def test_e2e_scenarios_ttc_under_90_and_pdf_json_valid(tmp_path, fraud_type, lan
         assert dossier.status_code == 200
         data = dossier.json()
         pdf = client.get(data["pdf_url"])
+        confirmation = client.post(
+            "/api/dossier/demo-session/confirm",
+            json={"utr": data["udir_payload"]["utr"]},
+        )
         metrics = client.get("/api/metrics").json()
 
+    assert confirmation.status_code == 200
     udir = json.loads(json.dumps(data["udir_payload"]))
     cyber_report = json.loads(json.dumps(data["cyber_report"]))
     expected_reason_codes = {
@@ -182,6 +192,47 @@ def test_e2e_scenarios_ttc_under_90_and_pdf_json_valid(tmp_path, fraud_type, lan
     reader = PdfReader(io.BytesIO(pdf.content))
     assert len(reader.pages) >= 1
     assert "Prototype - simulated filing" in reader.pages[0].extract_text()
+
+
+def test_wrong_transaction_can_be_replaced_and_requires_reconfirmation(tmp_path):
+    client, _ = incident_client(
+        tmp_path,
+        {
+            "intent": "report_fraud",
+            "fraud_type": "screen_share_scam",
+            "severity": "high",
+            "confidence": 0.97,
+            "clarifying_question": "Which transaction should I check?",
+        },
+    )
+    with client:
+        agent_result = client.post(
+            "/api/agent/message",
+            json={"session_id": "demo-session", "text": "Money left after screen sharing", "lang": "en"},
+        )
+        assert agent_result.status_code == 200
+        initial_dossier = client.post("/api/dossier/demo-session").json()
+        correction = client.post(
+            "/api/dossier/demo-session/select-transaction",
+            json={"utr": "UTR2026000002"},
+        )
+        assert correction.status_code == 200
+        corrected = correction.json()
+        old_confirmation = client.post(
+            "/api/dossier/demo-session/confirm",
+            json={"utr": initial_dossier["udir_payload"]["utr"]},
+        )
+        new_confirmation = client.post(
+            "/api/dossier/demo-session/confirm",
+            json={"utr": corrected["udir_payload"]["utr"]},
+        )
+
+    assert corrected["udir_payload"]["utr"] == "UTR2026000002"
+    assert corrected["cyber_report"]["transaction_utr"] == "UTR2026000002"
+    assert old_confirmation.status_code == 409
+    assert new_confirmation.status_code == 200
+    assert client.app.state.database.has_session_action("demo-session", "transaction_selected")
+    assert client.app.state.database.metrics()["median_ttcf_sec"] < 90
 
 
 def test_precheck_combines_rules_llm_and_localized_warning(tmp_path):
