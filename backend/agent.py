@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from agent_prompts import CLASSIFIER_SYSTEM_PROMPT, SYSTEM_PROMPT
 from database import Database, utc_now
 from dossier import DossierDetailsMismatch, DossierNotReady, DossierService, TransactionNotFound
-from llm_client import GroqLLMClient
+from llm_client import GroqLLMClient, provider_error_summary
 import psp_mock
 from privacy import redact_sensitive_data
 from risk import score_precheck
@@ -620,7 +620,7 @@ class AgentService:
             except AgentProviderError:
                 raise
             except Exception as error:
-                raise AgentProviderError("Groq LLM request failed") from error
+                raise AgentProviderError(provider_error_summary(error)) from error
 
             if context.dossier_ready:
                 self._transition(session_id, context, "done")

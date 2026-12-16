@@ -1,8 +1,25 @@
 """Groq/OpenAI-compatible chat-completions adapter for the agent's tool-loop format."""
 
 import json
+import re
 from types import SimpleNamespace
 from typing import Any
+
+
+def provider_error_summary(error: Exception) -> str:
+    """Expose only safe Groq status/code diagnostics, never headers or credentials."""
+    status = getattr(error, "status_code", None)
+    code = getattr(error, "code", None)
+    body = getattr(error, "body", None)
+    if not code and isinstance(body, dict):
+        details = body.get("error", body)
+        if isinstance(details, dict):
+            code = details.get("code")
+    safe_code = re.sub(r"[^A-Za-z0-9_.-]", "", str(code)) if code else ""
+    if status:
+        suffix = f", code={safe_code}" if safe_code else ""
+        return f"Groq request failed (HTTP {status}{suffix})"
+    return f"Groq request failed ({type(error).__name__})"
 
 
 class _Messages:
