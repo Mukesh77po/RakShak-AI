@@ -19,6 +19,22 @@ python -m uvicorn main:app --reload --port 8000
 
 Open `http://localhost:8000/docs` to try the API. Without `GROQ_API_KEY`, other mock endpoints work, but live LLM endpoints such as `/api/agent/message` and `/api/precheck` return `503`.
 
+### Check Groq key/model access
+
+If a live endpoint returns `502`, update an existing `.env` as well as `.env.example`:
+
+```env
+GROQ_MODEL=openai/gpt-oss-20b
+```
+
+Then restart Uvicorn. This model supports Groq tool use and is available on the developer plan; Groq account limits/pricing still apply. To check whether the key can list the selected model without printing the key, run from `backend/`:
+
+```powershell
+python -c "import os; from dotenv import load_dotenv; load_dotenv('.env'); from groq import Groq; model=os.getenv('GROQ_MODEL','openai/gpt-oss-20b'); ids=[item.id for item in Groq(api_key=os.getenv('GROQ_API_KEY')).models.list().data]; print('selected model available:', model in ids)"
+```
+
+The backend does not implement `/v1/models`; IDE probes to `http://localhost:8000/v1/models` may return 404 and are separate from Groq's outbound API calls.
+
 ## Tests and live eval
 
 From the repository root:

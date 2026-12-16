@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 
-from llm_client import GroqLLMClient
+from llm_client import GroqLLMClient, provider_error_summary
 
 
 class FakeGroqClient:
@@ -117,3 +117,12 @@ def test_groq_adapter_rebuilds_assistant_tool_history_and_results():
         "tool_call_id": "freeze-1",
         "content": '{"frozen":true}',
     }
+
+
+def test_groq_error_diagnostic_shows_status_without_exposing_secret():
+    error = RuntimeError("request failed")
+    error.status_code = 403
+    error.body = {"error": {"code": "model_access_denied", "message": "secret gsk_do_not_show"}}
+    summary = provider_error_summary(error)
+    assert summary == "Groq request failed (HTTP 403, code=model_access_denied)"
+    assert "gsk_" not in summary

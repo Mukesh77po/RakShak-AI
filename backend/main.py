@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from agent import AgentConfigurationError, AgentProviderError, AgentService
 from database import Database
 from dossier import DossierDetailsMismatch, DossierNotReady, TransactionNotFound
+from llm_client import provider_error_summary
 from models import (
     AgentMessageRequest,
     AgentMessageResponse,
@@ -191,7 +192,7 @@ def create_app(
         except AgentConfigurationError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
         except Exception as error:
-            raise HTTPException(status_code=502, detail="Risk model request failed") from error
+            raise HTTPException(status_code=502, detail=provider_error_summary(error)) from error
 
     @app.post("/api/sessions/{session_id}/mark-legit", response_model=MarkLegitResponse)
     def mark_session_legit(session_id: str):
