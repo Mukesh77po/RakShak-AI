@@ -2,6 +2,8 @@
 import { messages } from "../i18n.js";
 
 const wait = (ms = 240) => new Promise((resolve) => window.setTimeout(resolve, ms));
+const mockDossierDrafts = new Map();
+const mockFraudTypes = new Map();
 
 export async function getUser() {
   await wait();
@@ -19,11 +21,11 @@ export async function getUser() {
 export async function getTransactions(limit = 5) {
   await wait();
   return [
-    { utr: "DEMO847201935", payee_vpa: "freshmart@upi", payee_name: "FreshMart Groceries", amount: 1840, ts: "2026-12-16T09:42:00+05:30", status: "SUCCESS", category: "Shopping", is_first_time_payee: true },
-    { utr: "DEMO630128754", payee_vpa: "maya@paytm", payee_name: "Maya Verma", amount: 650, ts: "2026-12-15T19:15:00+05:30", status: "SUCCESS", category: "Transfer", is_first_time_payee: false },
-    { utr: "DEMO219473851", payee_vpa: "metro@upi", payee_name: "Metro Recharge", amount: 299, ts: "2026-12-15T13:10:00+05:30", status: "SUCCESS", category: "Travel", is_first_time_payee: false },
-    { utr: "DEMO518204679", payee_vpa: "cafe.brew@upi", payee_name: "Brew & Bean Cafe", amount: 480, ts: "2026-12-14T17:32:00+05:30", status: "SUCCESS", category: "Food", is_first_time_payee: false },
-    { utr: "DEMO987125430", payee_vpa: "rahul@paytm", payee_name: "Rahul S.", amount: 1200, ts: "2026-12-14T10:05:00+05:30", status: "SUCCESS", category: "Transfer", is_first_time_payee: false },
+    { utr: "UTR2026000001", payee_vpa: "collect-fast@okscam", payee_name: "Unknown QR Merchant", amount: 15000, ts: "2026-12-16T09:42:00+05:30", status: "SUCCESS", category: "fake_qr_collect", is_first_time_payee: true },
+    { utr: "UTR2026000002", payee_vpa: "amitv@okaxis", payee_name: "Amit Verma", amount: 12000, ts: "2026-12-15T19:15:00+05:30", status: "SUCCESS", category: "screen_share_scam", is_first_time_payee: true },
+    { utr: "UTR2026000003", payee_vpa: "9876543210@okpaytm", payee_name: "Wrong Number Transfer", amount: 5000, ts: "2026-12-15T13:10:00+05:30", status: "SUCCESS", category: "accidental_transfer", is_first_time_payee: true },
+    { utr: "UTR2026000004", payee_vpa: "freshmart@okhdfcbank", payee_name: "FreshMart Store", amount: 2400, ts: "2026-12-14T17:32:00+05:30", status: "SUCCESS", category: "merchant_double_debit", is_first_time_payee: false },
+    { utr: "UTR2026000005", payee_vpa: "freshmart@okhdfcbank", payee_name: "FreshMart Store", amount: 2400, ts: "2026-12-14T17:30:00+05:30", status: "SUCCESS", category: "merchant_double_debit", is_first_time_payee: false },
   ].slice(0, limit);
 }
 
@@ -34,6 +36,7 @@ export async function getMetrics() {
 
 export async function sendAgentMessage({ session_id, text, lang }) {
   await wait(650);
+  mockFraudTypes.set(session_id, "fake_qr_collect");
   const toolTimestamp = new Date().toISOString();
   return {
     reply_text: messages[lang]?.demoResponse || messages.en.demoResponse,
@@ -64,22 +67,85 @@ export async function revokeMandates({ session_id }) {
 
 export async function createDossier(session_id) {
   await wait();
-  return {
-    udir_payload: { complaint_type: "QR_COLLECT", utr: "DEMO847201935", amount: 15000, payee_vpa: "unknown-demo@upi" },
-    cyber_report: { portal: "1930 / I4C (mock)", status: "draft", redacted: true },
-    pdf_url: "#mock-dossier",
-    session_id,
-  };
+  const transaction = (await getTransactions(1))[0];
+  return buildMockDossier(session_id, transaction);
 }
 
-export async function precheck({ payee_vpa, amount, on_call }) {
+function buildMockDossier(session_id, transaction) {
+  const fraudType = mockFraudTypes.get(session_id) || "fake_qr_collect";
+  const timestamp = new Date().toISOString();
+  const reasonCodes = {
+    fake_qr_collect: "MOCK_UPI_QR_COLLECT_FRAUD",
+    screen_share_scam: "MOCK_REMOTE_ACCESS_UPI_FRAUD",
+    accidental_transfer: "MOCK_WRONG_BENEFICIARY_TRANSFER",
+    merchant_double_debit: "MOCK_DUPLICATE_MERCHANT_DEBIT",
+  };
+  const attachments = [
+    { type: "transaction_record", reference: transaction.utr, mock: true },
+    { type: "containment_timeline", included: true, mock: true },
+  ];
+  const dossier = {
+    udir_payload: {
+      mock: true,
+      provider: "MOCK_NPCI_UDIR",
+      complaint_type: "UPI_TRANSACTION_DISPUTE",
+      fraud_type: fraudType,
+      utr: transaction.utr,
+      payer_vpa: "ananya@okpaytm",
+      payee_vpa: transaction.payee_vpa,
+      amount: transaction.amount,
+      txn_timestamp: transaction.ts,
+      reason_code: reasonCodes[fraudType] || "MOCK_OTHER_UPI_DISPUTE",
+      user_declaration: "Draft for user review and confirmation; not submitted.",
+      attachments,
+    },
+    cyber_report: {
+      mock: true,
+      provider: "MOCK_I4C_1930_CYBERCRIME_REPORT",
+      incident_type: fraudType,
+      incident_date_time: transaction.ts,
+      transaction_utr: transaction.utr,
+      suspect_vpa: transaction.payee_vpa,
+      amount_lost: transaction.amount,
+      narrative: "Mock report narrative prepared for user review.",
+      summary_of_actions: [
+        { action: "Outgoing transfers frozen (MOCK PSP)", timestamp },
+        { action: "Active AutoPay mandates revoked (MOCK PSP)", timestamp },
+      ],
+      attachments,
+    },
+    pdf_url: "#mock-dossier",
+  };
+  mockDossierDrafts.set(session_id, dossier);
+  return dossier;
+}
+
+export async function selectDossierTransaction(session_id, utr) {
   await wait();
+  const transaction = (await getTransactions(25)).find((item) => item.utr === utr);
+  if (!transaction) throw new Error("Transaction is not in mock history");
+  return buildMockDossier(session_id, transaction);
+}
+
+export async function confirmDossier(session_id, utr) {
+  await wait(120);
+  const draft = mockDossierDrafts.get(session_id);
+  if (!draft || draft.udir_payload.utr !== utr) throw new Error("Confirm the UTR currently shown");
+  return { confirmed: true, ts: new Date().toISOString() };
+}
+
+export async function precheck({ payee_vpa, amount, on_call, urgency_text, lang = "en" }) {
+  await wait();
+  const reasons = ["first_time_payee"];
+  if (on_call) reasons.push("active_call");
+  if (Number(amount) > 2000) reasons.push("amount_above_average");
+  if (urgency_text?.trim()) reasons.push("urgency_language");
   return {
     // Fixed fixture only; risk assessment belongs to the backend LLM, not this mock.
     risk: "high",
-    reasons: ["Active call", "High-value first-time payee (demo fixture)"],
-    warn_text: "Pause before paying. End the call and verify this recipient independently.",
-    lang: "en",
+    reasons,
+    warn_text: messages[lang]?.mockRiskWarning || messages.en.mockRiskWarning,
+    lang,
     payee_vpa,
     amount,
     on_call,
