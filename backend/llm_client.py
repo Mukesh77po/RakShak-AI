@@ -12,10 +12,10 @@ def provider_error_summary(error: Exception) -> str:
     code = getattr(error, "code", None)
     body = getattr(error, "body", None)
     reason = None
-    if not code and isinstance(body, dict):
+    if isinstance(body, dict):
         details = body.get("error", body)
         if isinstance(details, dict):
-            code = details.get("code")
+            code = code or details.get("code")
             failed = details.get("failed_generation")
             if isinstance(failed, dict):
                 reason = failed.get("reason")
@@ -136,9 +136,35 @@ class _Messages:
             "max_completion_tokens": max_tokens,
         }
         converted_tools = self._tools(tools)
-        if converted_tools:
+        forced_tool_name = (
+            tool_choice.get("name")
+            if isinstance(tool_choice, dict) and tool_choice.get("type") == "tool"
+            else None
+        )
+        if forced_tool_name:
+            schema = next(
+                (
+                    tool["input_schema"]
+                    for tool in (tools or [])
+                    if tool.get("name") == forced_tool_name
+                ),
+                None,
+            )
+            if schema is None:
+                raise ValueError(f"No schema found for forced tool {forced_tool_name}")
+            # Groq's constrained JSON output is more reliable than forcing a
+            # function call for single-result classifier and precheck subcalls.
+            kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": forced_tool_name,
+                    "strict": True,
+                    "schema": schema,
+                },
+            }
+        elif converted_tools:
             kwargs["tools"] = converted_tools
-        if tool_choice is not None:
+        if tool_choice is not None and not forced_tool_name:
             kwargs["tool_choice"] = self._tool_choice(tool_choice)
 
         response = None
@@ -167,6 +193,21 @@ class _Messages:
             raise RuntimeError("Groq returned no chat completion")
         message = response.choices[0].message
         content: list[Any] = []
+        if forced_tool_name:
+            try:
+                structured = json.loads(message.content or "{}")
+            except json.JSONDecodeError as error:
+                raise ValueError("Groq returned invalid JSON for a constrained result") from error
+            return SimpleNamespace(
+                content=[
+                    SimpleNamespace(
+                        type="tool_use",
+                        id=f"structured-{forced_tool_name}",
+                        name=forced_tool_name,
+                        input=structured,
+                    )
+                ]
+            )
         if message.content:
             content.append(SimpleNamespace(type="text", text=message.content))
         for call in message.tool_calls or []:
