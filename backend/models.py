@@ -1,0 +1,88 @@
+"""Pydantic request/response models for the shared RakShak API contract."""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class Mandate(BaseModel):
+    mandate_id: str
+    merchant: str
+    amount: float
+    frequency: str
+    status: Literal["active", "revoked"]
+
+
+class UserResponse(BaseModel):
+    name: str
+    lang: str
+    wallet_balance: float
+    mandates: list[Mandate]
+
+
+class Transaction(BaseModel):
+    utr: str
+    payee_vpa: str
+    payee_name: str
+    amount: float
+    ts: str
+    status: str
+    category: str
+    is_first_time_payee: bool
+
+
+class AgentMessageRequest(BaseModel):
+    session_id: str
+    text: str
+    lang: str
+
+
+class ToolCall(BaseModel):
+    name: str
+    args: dict[str, Any]
+    status: str
+    ts: str
+
+
+class AgentMessageResponse(BaseModel):
+    reply_text: str
+    lang: str
+    intent: str
+    fraud_type: str | None
+    severity: str
+    tool_calls: list[ToolCall]
+    state: Literal["listening", "triaging", "containing", "filing", "done"]
+
+
+class SessionRequest(BaseModel):
+    session_id: str
+
+
+class FreezeResponse(BaseModel):
+    frozen: bool
+    ts: str
+
+
+class RevokeMandatesResponse(BaseModel):
+    revoked: list[str]
+    ts: str
+
+
+class PrecheckRequest(BaseModel):
+    payee_vpa: str
+    amount: float = Field(gt=0)
+    on_call: bool
+
+
+class PrecheckResponse(BaseModel):
+    risk: str
+    reasons: list[str]
+    warn_text: str
+    lang: str
+
+
+class MetricsResponse(BaseModel):
+    sessions: int
+    median_ttcf_sec: float
+    containment_rate: float
+    false_positive_rate: float
