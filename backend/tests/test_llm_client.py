@@ -126,3 +126,50 @@ def test_groq_error_diagnostic_shows_status_without_exposing_secret():
     summary = provider_error_summary(error)
     assert summary == "Groq request failed (HTTP 403, code=model_access_denied)"
     assert "gsk_" not in summary
+
+
+def test_groq_tool_generation_failure_retries_once_at_lower_temperature():
+    class RetryGroqClient(FakeGroqClient):
+        def __init__(self):
+            super().__init__(fake_response(text="ready"))
+            self.temperatures = []
+
+        def create_completion(self, **kwargs):
+            self.temperatures.append(kwargs["temperature"])
+            if len(self.temperatures) == 1:
+                error = RuntimeError("tool call generation failed")
+                error.status_code = 400
+                error.body = {
+                    "error": {
+                        "code": "tool_use_failed",
+                        "failed_generation": {"reason": "Tool call arguments are not valid JSON"},
+                    }
+                }
+                raise error
+            return self.response
+
+    raw = RetryGroqClient()
+    result = GroqLLMClient(raw).messages.create(
+        model="test-model",
+        system="system",
+        max_tokens=20,
+        messages=[{"role": "user", "content": "hello"}],
+    )
+
+    assert raw.temperatures == [0.2, 0.0]
+    assert result.content[0].text == "ready"
+
+
+def test_groq_tool_error_summary_includes_safe_failure_reason():
+    error = RuntimeError("tool call generation failed")
+    error.status_code = 400
+    error.body = {
+        "error": {
+            "code": "tool_use_failed",
+            "failed_generation": {"reason": "Tool call arguments are not valid JSON"},
+        }
+    }
+    assert provider_error_summary(error) == (
+        "Groq request failed (HTTP 400, code=tool_use_failed, "
+        "reason=Tool call arguments are not valid JSON)"
+    )
