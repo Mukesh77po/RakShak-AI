@@ -95,11 +95,11 @@ Response:
 {
   "udir_payload": {},
   "cyber_report": {},
-  "pdf_url": "/files/0123456789abcdef0123456789abcdef.pdf"
+  "pdf_url": "http://localhost:8000/files/0123456789abcdef0123456789abcdef.pdf"
 }
 ```
 
-The UDIR-shaped payload and 1930/cybercrime.gov.in-aligned incident report are illustrative mock schemas, not official submissions. `POST /api/dossier/{session_id}` is idempotent for a session. Download the generated PDF from the returned `/files/{id}.pdf` URL.
+The UDIR-shaped payload and 1930/cybercrime.gov.in-aligned incident report are illustrative mock schemas, not official submissions. `POST /api/dossier/{session_id}` is idempotent for a session. Download the generated PDF from the returned absolute URL, served by `/files/{id}.pdf`.
 
 ### `POST /api/precheck`
 

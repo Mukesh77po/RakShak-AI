@@ -27,6 +27,7 @@ def build_udir_payload(
         "mock": True,
         "provider": "MOCK_NPCI_UDIR",
         "complaint_type": "UPI_TRANSACTION_DISPUTE",
+        "fraud_type": fraud_type,
         "utr": transaction["utr"],
         "payer_vpa": redact_sensitive_text(payer_vpa),
         "payee_vpa": redact_sensitive_text(transaction["payee_vpa"]),

@@ -1,4 +1,4 @@
-"""Anthropic-backed, in-memory conversational tool orchestrator for Phase 2B."""
+"""Anthropic-backed, in-memory conversational tool orchestrator for RakShak."""
 
 import json
 import os

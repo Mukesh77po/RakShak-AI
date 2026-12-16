@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -99,11 +99,17 @@ def create_app(
             raise HTTPException(status_code=502, detail="Agent request failed") from error
 
     @app.post("/api/dossier/{session_id}", response_model=DossierResponse)
-    def create_dossier(session_id: str):
+    def create_dossier(session_id: str, request: Request):
         if not _valid_session_id(session_id):
             raise HTTPException(status_code=422, detail="Invalid session_id")
         try:
-            return agent_service.create_dossier(session_id)
+            response = agent_service.create_dossier(session_id)
+            artifact = database.get_dossier_for_session(session_id)
+            if artifact:
+                response["pdf_url"] = str(
+                    request.url_for("get_dossier_pdf", dossier_id=artifact["dossier_id"])
+                )
+            return response
         except DossierNotReady as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         except AgentConfigurationError as error:
@@ -113,7 +119,7 @@ def create_app(
         except Exception as error:
             raise HTTPException(status_code=502, detail="Dossier generation failed") from error
 
-    @app.get("/files/{dossier_id}.pdf")
+    @app.get("/files/{dossier_id}.pdf", name="get_dossier_pdf")
     def get_dossier_pdf(dossier_id: str):
         if not re.fullmatch(r"[0-9a-f]{32}", dossier_id):
             raise HTTPException(status_code=404, detail="Dossier not found")

@@ -43,6 +43,7 @@ The eval prints JSON with `classification_accuracy`, `tool_order_correctness`, `
     "mock": true,
     "provider": "MOCK_NPCI_UDIR",
     "complaint_type": "UPI_TRANSACTION_DISPUTE",
+    "fraud_type": "fake_qr_collect",
     "utr": "UTR2026000001",
     "payer_vpa": "ramesh.k@okpaytm",
     "payee_vpa": "collect-fast@okscam",
@@ -73,7 +74,7 @@ The eval prints JSON with `classification_accuracy`, `tool_order_correctness`, `
       {"type": "containment_timeline", "included": true, "mock": true}
     ]
   },
-  "pdf_url": "/files/0123456789abcdef0123456789abcdef.pdf"
+  "pdf_url": "http://localhost:8000/files/0123456789abcdef0123456789abcdef.pdf"
 }
 ```
 

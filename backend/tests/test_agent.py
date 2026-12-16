@@ -89,6 +89,7 @@ def test_agent_tool_loop_containment_order_and_mock_dossier(tmp_path):
         )
         dossier_response = client.post("/api/dossier/demo-session")
         assert dossier_response.status_code == 200
+        assert dossier_response.json()["pdf_url"].startswith("http://testserver/files/")
         pdf_response = client.get(dossier_response.json()["pdf_url"])
         mark_legit = client.post("/api/sessions/demo-session/mark-legit")
         assert mark_legit.status_code == 200
@@ -100,6 +101,7 @@ def test_agent_tool_loop_containment_order_and_mock_dossier(tmp_path):
     assert len(pdf_reader.pages) >= 1
     assert "Prototype - simulated filing" in pdf_reader.pages[0].extract_text()
     assert json.loads(json.dumps(dossier_response.json()["udir_payload"]))["mock"] is True
+    assert dossier_response.json()["udir_payload"]["fraud_type"] == "fake_qr_collect"
     result = response.json()
     assert result["fraud_type"] == "fake_qr_collect"
     assert result["state"] == "done"
