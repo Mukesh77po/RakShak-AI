@@ -90,6 +90,15 @@ class DossierResponse(BaseModel):
     pdf_url: str
 
 
+class DossierTransactionRequest(BaseModel):
+    utr: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
+
+
+class DossierConfirmResponse(BaseModel):
+    confirmed: bool
+    ts: str
+
+
 class MarkLegitResponse(BaseModel):
     marked_legit: bool
     ts: str

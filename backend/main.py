@@ -13,11 +13,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from agent import AgentConfigurationError, AgentProviderError, AgentService
 from database import Database
-from dossier import DossierNotReady
+from dossier import DossierDetailsMismatch, DossierNotReady, TransactionNotFound
 from models import (
     AgentMessageRequest,
     AgentMessageResponse,
     DossierResponse,
+    DossierConfirmResponse,
+    DossierTransactionRequest,
     FreezeResponse,
     MarkLegitResponse,
     MetricsResponse,
@@ -118,6 +120,46 @@ def create_app(
             raise HTTPException(status_code=502, detail=str(error)) from error
         except Exception as error:
             raise HTTPException(status_code=502, detail="Dossier generation failed") from error
+
+    @app.post(
+        "/api/dossier/{session_id}/select-transaction",
+        response_model=DossierResponse,
+    )
+    def select_dossier_transaction(
+        session_id: str,
+        body: DossierTransactionRequest,
+        request: Request,
+    ):
+        if not _valid_session_id(session_id):
+            raise HTTPException(status_code=422, detail="Invalid session_id")
+        try:
+            response = agent_service.select_dossier_transaction(session_id, body.utr)
+            artifact = database.get_dossier_for_session(session_id)
+            if artifact:
+                response["pdf_url"] = str(
+                    request.url_for("get_dossier_pdf", dossier_id=artifact["dossier_id"])
+                )
+            return response
+        except DossierNotReady as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except TransactionNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except Exception as error:
+            raise HTTPException(status_code=502, detail="Transaction correction failed") from error
+
+    @app.post(
+        "/api/dossier/{session_id}/confirm",
+        response_model=DossierConfirmResponse,
+    )
+    def confirm_dossier(session_id: str, body: DossierTransactionRequest):
+        if not _valid_session_id(session_id):
+            raise HTTPException(status_code=422, detail="Invalid session_id")
+        try:
+            return agent_service.confirm_dossier(session_id, body.utr)
+        except DossierDetailsMismatch as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except DossierNotReady as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
 
     @app.get("/files/{dossier_id}.pdf", name="get_dossier_pdf")
     def get_dossier_pdf(dossier_id: str):

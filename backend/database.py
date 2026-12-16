@@ -334,6 +334,29 @@ class Database:
             ).fetchone()
         return self._dossier_row(row)
 
+    def update_dossier(
+        self,
+        session_id: str,
+        udir_payload: dict[str, Any],
+        cyber_report: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Replace the current draft after a user selects another fetched transaction."""
+        with self.session() as connection:
+            connection.execute(
+                """UPDATE dossiers SET udir_json = ?, cyber_report_json = ?, created_at = ?
+                   WHERE session_key = ?""",
+                (
+                    json.dumps(udir_payload, ensure_ascii=False, separators=(",", ":")),
+                    json.dumps(cyber_report, ensure_ascii=False, separators=(",", ":")),
+                    utc_now(),
+                    self.session_key(session_id),
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM dossiers WHERE session_key = ?", (self.session_key(session_id),)
+            ).fetchone()
+        return self._dossier_row(row) if row else None
+
     @staticmethod
     def _dossier_row(row: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -398,15 +421,35 @@ class Database:
             if freezes and any(marked >= min(freezes) for marked in marked_legit):
                 legit_sessions.add(key)
 
-            dossiers = [
-                event["ts"]
-                for event in events
+            generated_indexes = [
+                index
+                for index, event in enumerate(events)
                 if event["action"] == "dossier_generated" and event["ts"] >= started
             ]
-            if dossiers:
+            transaction_change_indexes = [
+                index
+                for index, event in enumerate(events)
+                if event["action"] == "transaction_selected" and event["ts"] >= started
+            ]
+            confirmed_indexes = [
+                index
+                for index, event in enumerate(events)
+                if event["action"] == "dossier_confirmed" and event["ts"] >= started
+            ]
+            valid_confirmations = [
+                index
+                for index in confirmed_indexes
+                if index > max(
+                    max(generated_indexes, default=-1),
+                    max(transaction_change_indexes, default=-1),
+                )
+            ]
+            if valid_confirmations:
                 try:
                     start_dt = datetime.fromisoformat(started.replace("Z", "+00:00"))
-                    end_dt = datetime.fromisoformat(min(dossiers).replace("Z", "+00:00"))
+                    end_dt = datetime.fromisoformat(
+                        events[max(valid_confirmations)]["ts"].replace("Z", "+00:00")
+                    )
                     ttcf_seconds.append(max(0.0, (end_dt - start_dt).total_seconds()))
                 except ValueError:
                     continue

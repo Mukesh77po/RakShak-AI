@@ -101,6 +101,22 @@ Response:
 
 The UDIR-shaped payload and 1930/cybercrime.gov.in-aligned incident report are illustrative mock schemas, not official submissions. `POST /api/dossier/{session_id}` is idempotent for a session. Download the generated PDF from the returned absolute URL, served by `/files/{id}.pdf`.
 
+### `POST /api/dossier/{session_id}/select-transaction`
+
+Request: `{ "utr": "UTR2026000002" }`
+
+Selects an exact transaction already present in the mock transaction store and rebuilds the current draft/PDF. A selection invalidates any prior confirmation; no UTR or amount is accepted unless it resolves to fetched mock data.
+
+Response: same shape as `POST /api/dossier/{session_id}`.
+
+### `POST /api/dossier/{session_id}/confirm`
+
+Request: `{ "utr": "UTR2026000002" }`
+
+Records explicit user confirmation only when the UTR matches the current dossier.
+
+Response: `{ "confirmed": true, "ts": "2026-01-01T12:00:00Z" }`
+
 ### `POST /api/precheck`
 
 Required request fields: `payee_vpa`, `amount`, `on_call`.
@@ -135,11 +151,13 @@ Returns a generated PDF with a containment timeline and the footer `Prototype - 
 
 Response: `{ "sessions": 0, "median_ttcf_sec": 0, "containment_rate": 0, "false_positive_rate": 0 }`
 
+TTCF now ends at `dossier_confirmed` (user verified the current draft details), not merely when the dossier JSON was generated. This remains a simulated draft, not a portal filing.
+
 ## Prototype privacy and integration notes
 
 - The client must obtain explicit consent before microphone capture or financial actions. The backend receives transcribed text only, never audio, and does not persist raw utterances.
 - Only redacted dispute/action metadata is stored locally. Session action timestamps are recorded in SQLite `session_events` for TTCF measurement; stored session identifiers are SHA-256 digests, and utterance transcripts remain in bounded process memory until the retention purge.
 - `psp_mock.py` and `udir_mock.py` are explicitly mock adapters and must be replaced only through authorized integrations.
 - `risk_mock.py` contains a tiny synthetic payee blacklist; risk results are prototype warnings, not payment authorization.
-- TTCF is measured from the first `agent_open` to `dossier_generated` event. Containment rate uses sessions frozen; false-positive rate uses frozen sessions later marked legitimate.
+- TTCF is measured from the first `agent_open` to the latest valid `dossier_confirmed` event. Correcting the selected UTR invalidates earlier confirmations. Containment rate uses sessions frozen; false-positive rate uses frozen sessions later marked legitimate.
 - `/api/precheck` adds optional `urgency_text` and `lang` fields beyond the original shared request shape. Member A should send them when available; existing clients remain valid.
