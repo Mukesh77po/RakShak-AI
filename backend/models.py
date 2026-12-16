@@ -32,9 +32,9 @@ class Transaction(BaseModel):
 
 
 class AgentMessageRequest(BaseModel):
-    session_id: str
-    text: str
-    lang: str
+    session_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    text: str = Field(min_length=1, max_length=4000)
+    lang: Literal["hi", "kn", "ta", "en"]
 
 
 class ToolCall(BaseModel):
@@ -55,7 +55,7 @@ class AgentMessageResponse(BaseModel):
 
 
 class SessionRequest(BaseModel):
-    session_id: str
+    session_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class FreezeResponse(BaseModel):
@@ -72,13 +72,27 @@ class PrecheckRequest(BaseModel):
     payee_vpa: str
     amount: float = Field(gt=0)
     on_call: bool
+    # Optional additive inputs: existing clients can continue using the Phase 1 shape.
+    urgency_text: str | None = Field(default=None, max_length=500)
+    lang: Literal["hi", "kn", "ta", "en"] | None = None
 
 
 class PrecheckResponse(BaseModel):
-    risk: str
+    risk: Literal["low", "medium", "high"]
     reasons: list[str]
     warn_text: str
     lang: str
+
+
+class DossierResponse(BaseModel):
+    udir_payload: dict[str, Any]
+    cyber_report: dict[str, Any]
+    pdf_url: str
+
+
+class MarkLegitResponse(BaseModel):
+    marked_legit: bool
+    ts: str
 
 
 class MetricsResponse(BaseModel):

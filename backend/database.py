@@ -1,11 +1,13 @@
 """Small SQLite persistence layer. Audio and raw user utterances are never stored."""
 
+import hashlib
 import json
 import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 from typing import Any, Iterator
 
 from dotenv import load_dotenv
@@ -15,7 +17,7 @@ load_dotenv(Path(__file__).with_name(".env"))
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 class Database:
@@ -87,6 +89,14 @@ class Database:
                     action TEXT NOT NULL,
                     details_json TEXT NOT NULL,
                     ts TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS dossiers (
+                    dossier_id TEXT PRIMARY KEY,
+                    session_key TEXT NOT NULL UNIQUE,
+                    udir_json TEXT NOT NULL,
+                    cyber_report_json TEXT NOT NULL,
+                    pdf_filename TEXT NOT NULL,
+                    created_at TEXT NOT NULL
                 );
                 """
             )
@@ -207,6 +217,21 @@ class Database:
             result.append(transaction)
         return result
 
+    def get_transaction(self, utr: str) -> dict[str, Any] | None:
+        """Fetch one exact UTR; never fabricate a transaction when it is absent."""
+        with self.session() as connection:
+            row = connection.execute(
+                """SELECT utr, payee_vpa, payee_name, amount, ts, status, category,
+                          is_first_time_payee
+                   FROM transactions WHERE utr = ?""",
+                (utr,),
+            ).fetchone()
+        if row is None:
+            return None
+        transaction = dict(row)
+        transaction["is_first_time_payee"] = bool(transaction["is_first_time_payee"])
+        return transaction
+
     def freeze_outgoing(self) -> None:
         with self.session() as connection:
             connection.execute("UPDATE account_controls SET outgoing_frozen = 1 WHERE id = 1")
@@ -229,10 +254,173 @@ class Database:
 
     def record_event(self, session_id: str, action: str, details: dict[str, Any]) -> str:
         timestamp = utc_now()
+        # The stable digest supports TTCF grouping without persisting a raw client-
+        # supplied session identifier that could accidentally contain a phone number.
+        session_key = self.session_key(session_id)
         with self.session() as connection:
             connection.execute(
                 """INSERT INTO session_events (session_id, action, details_json, ts)
                    VALUES (?, ?, ?, ?)""",
-                (session_id, action, json.dumps(details, separators=(",", ":")), timestamp),
+                (session_key, action, json.dumps(details, separators=(",", ":")), timestamp),
             )
         return timestamp
+
+    def get_session_events(self, session_id: str) -> list[dict[str, Any]]:
+        with self.session() as connection:
+            rows = connection.execute(
+                """SELECT action, details_json, ts FROM session_events
+                   WHERE session_id = ? ORDER BY event_id""",
+                (self.session_key(session_id),),
+            ).fetchall()
+        return [
+            {"action": row["action"], "details": json.loads(row["details_json"]), "ts": row["ts"]}
+            for row in rows
+        ]
+
+    def has_session_action(self, session_id: str, action: str) -> bool:
+        with self.session() as connection:
+            row = connection.execute(
+                """SELECT 1 FROM session_events WHERE session_id = ? AND action = ? LIMIT 1""",
+                (self.session_key(session_id), action),
+            ).fetchone()
+        return row is not None
+
+    def payee_seen(self, payee_vpa: str) -> bool:
+        with self.session() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM transactions WHERE lower(payee_vpa) = lower(?) LIMIT 1",
+                (payee_vpa,),
+            ).fetchone()
+        return row is not None
+
+    def average_transaction_amount(self) -> float:
+        with self.session() as connection:
+            row = connection.execute(
+                "SELECT AVG(amount) AS average FROM transactions WHERE status = 'success'"
+            ).fetchone()
+        return float(row["average"] or 0)
+
+    def save_dossier(
+        self,
+        dossier_id: str,
+        session_id: str,
+        udir_payload: dict[str, Any],
+        cyber_report: dict[str, Any],
+        pdf_filename: str,
+    ) -> dict[str, Any]:
+        session_key = self.session_key(session_id)
+        with self.session() as connection:
+            existing = connection.execute(
+                "SELECT * FROM dossiers WHERE session_key = ?", (session_key,)
+            ).fetchone()
+            if existing:
+                return self._dossier_row(existing)
+            created_at = utc_now()
+            connection.execute(
+                """INSERT INTO dossiers
+                   (dossier_id, session_key, udir_json, cyber_report_json, pdf_filename, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    dossier_id,
+                    session_key,
+                    json.dumps(udir_payload, ensure_ascii=False, separators=(",", ":")),
+                    json.dumps(cyber_report, ensure_ascii=False, separators=(",", ":")),
+                    pdf_filename,
+                    created_at,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM dossiers WHERE dossier_id = ?", (dossier_id,)
+            ).fetchone()
+        return self._dossier_row(row)
+
+    @staticmethod
+    def _dossier_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "dossier_id": row["dossier_id"],
+            "udir_payload": json.loads(row["udir_json"]),
+            "cyber_report": json.loads(row["cyber_report_json"]),
+            "pdf_filename": row["pdf_filename"],
+            "created_at": row["created_at"],
+        }
+
+    def get_dossier_for_session(self, session_id: str) -> dict[str, Any] | None:
+        with self.session() as connection:
+            row = connection.execute(
+                "SELECT * FROM dossiers WHERE session_key = ?", (self.session_key(session_id),)
+            ).fetchone()
+        return self._dossier_row(row) if row else None
+
+    def get_dossier_by_id(self, dossier_id: str) -> dict[str, Any] | None:
+        with self.session() as connection:
+            row = connection.execute(
+                "SELECT * FROM dossiers WHERE dossier_id = ?", (dossier_id,)
+            ).fetchone()
+        return self._dossier_row(row) if row else None
+
+    def metrics(self) -> dict[str, int | float]:
+        with self.session() as connection:
+            rows = connection.execute(
+                "SELECT session_id, action, ts FROM session_events ORDER BY event_id"
+            ).fetchall()
+
+        events_by_session: dict[str, list[dict[str, str]]] = {}
+        for row in rows:
+            events_by_session.setdefault(row["session_id"], []).append(
+                {"action": row["action"], "ts": row["ts"]}
+            )
+
+        opened = {
+            key: events
+            for key, events in events_by_session.items()
+            if any(event["action"] == "agent_open" for event in events)
+        }
+        ttcf_seconds: list[float] = []
+        contained_sessions: set[str] = set()
+        frozen_sessions: set[str] = set()
+        legit_sessions: set[str] = set()
+        for key, events in opened.items():
+            open_times = [event["ts"] for event in events if event["action"] == "agent_open"]
+            started = min(open_times)
+            freezes = [
+                event["ts"]
+                for event in events
+                if event["action"] == "freeze_outgoing" and event["ts"] >= started
+            ]
+            if freezes:
+                frozen_sessions.add(key)
+                contained_sessions.add(key)
+            marked_legit = [
+                event["ts"]
+                for event in events
+                if event["action"] == "user_marked_legit" and event["ts"] >= started
+            ]
+            if freezes and any(marked >= min(freezes) for marked in marked_legit):
+                legit_sessions.add(key)
+
+            dossiers = [
+                event["ts"]
+                for event in events
+                if event["action"] == "dossier_generated" and event["ts"] >= started
+            ]
+            if dossiers:
+                try:
+                    start_dt = datetime.fromisoformat(started.replace("Z", "+00:00"))
+                    end_dt = datetime.fromisoformat(min(dossiers).replace("Z", "+00:00"))
+                    ttcf_seconds.append(max(0.0, (end_dt - start_dt).total_seconds()))
+                except ValueError:
+                    continue
+
+        session_count = len(opened)
+        return {
+            "sessions": session_count,
+            "median_ttcf_sec": round(float(median(ttcf_seconds)) if ttcf_seconds else 0.0, 2),
+            "containment_rate": round(len(contained_sessions) / session_count, 4) if session_count else 0.0,
+            "false_positive_rate": round(len(legit_sessions) / len(frozen_sessions), 4)
+            if frozen_sessions
+            else 0.0,
+        }
+
+    @staticmethod
+    def session_key(session_id: str) -> str:
+        return hashlib.sha256(session_id.encode("utf-8")).hexdigest()
