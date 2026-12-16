@@ -23,7 +23,7 @@ def response(*blocks):
 
 
 class ScriptedMessages:
-    """Fake Anthropic Messages client: scripted responses, no network/API key."""
+    """Fake Groq-compatible Messages client: scripted responses, no network/key."""
 
     def __init__(self, agent_responses, classification, precheck=None):
         self.agent_responses = list(agent_responses)
@@ -48,13 +48,13 @@ class ScriptedMessages:
         return self.agent_responses.pop(0)
 
 
-class FakeAnthropic:
+class FakeLLM:
     def __init__(self, agent_responses, classification, precheck=None):
         self.messages = ScriptedMessages(agent_responses, classification, precheck)
 
 
 def incident_client(tmp_path, classification, freeze_session="demo-session"):
-    fake = FakeAnthropic(
+    fake = FakeLLM(
         [
             response(tool_block("classify_fraud", {"evidence": "QR payment lost 9876543210"}, "call-classify")),
             response(
@@ -67,7 +67,7 @@ def incident_client(tmp_path, classification, freeze_session="demo-session"):
         ],
         classification,
     )
-    app = create_app(tmp_path / "agent.sqlite3", anthropic_client=fake, model_name="test-model")
+    app = create_app(tmp_path / "agent.sqlite3", llm_client=fake, model_name="test-model")
     return TestClient(app), fake
 
 
@@ -236,7 +236,7 @@ def test_wrong_transaction_can_be_replaced_and_requires_reconfirmation(tmp_path)
 
 
 def test_precheck_combines_rules_llm_and_localized_warning(tmp_path):
-    fake = FakeAnthropic(
+    fake = FakeLLM(
         [],
         classification={},
         precheck={
@@ -246,7 +246,7 @@ def test_precheck_combines_rules_llm_and_localized_warning(tmp_path):
             "warn_text": "कॉल पर जल्दी में भुगतान न करें—पहले प्राप्तकर्ता की पुष्टि करें।",
         },
     )
-    app = create_app(tmp_path / "risk.sqlite3", anthropic_client=fake)
+    app = create_app(tmp_path / "risk.sqlite3", llm_client=fake)
     with TestClient(app) as client:
         response = client.post(
             "/api/precheck",
@@ -277,8 +277,8 @@ def test_precheck_combines_rules_llm_and_localized_warning(tmp_path):
 
 
 def test_transcript_purge_keeps_redacted_session_metrics(tmp_path):
-    fake = FakeAnthropic([response(text_block("I can help."))], classification={})
-    app = create_app(tmp_path / "purge.sqlite3", anthropic_client=fake)
+    fake = FakeLLM([response(text_block("I can help."))], classification={})
+    app = create_app(tmp_path / "purge.sqlite3", llm_client=fake)
     with TestClient(app) as client:
         result = client.post(
             "/api/agent/message",
@@ -347,7 +347,7 @@ def test_agent_rejects_tool_for_another_session(tmp_path):
 
 
 def test_agent_rejects_utr_not_given_by_user(tmp_path):
-    fake = FakeAnthropic(
+    fake = FakeLLM(
         [
             response(tool_block("classify_fraud", {"evidence": "reported payment"}, "call-classify")),
             response(
@@ -369,7 +369,7 @@ def test_agent_rejects_utr_not_given_by_user(tmp_path):
             "clarifying_question": "Which payment should I check?",
         },
     )
-    app = create_app(tmp_path / "utr.sqlite3", anthropic_client=fake)
+    app = create_app(tmp_path / "utr.sqlite3", llm_client=fake)
     with TestClient(app) as client:
         result = client.post(
             "/api/agent/message",
@@ -383,8 +383,8 @@ def test_agent_rejects_utr_not_given_by_user(tmp_path):
     assert client.app.state.agent_service._get_session("utr-test").transaction is None
 
 
-def test_agent_requires_anthropic_key_when_not_injected(tmp_path, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+def test_agent_requires_groq_key_when_not_injected(tmp_path, monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     app = create_app(tmp_path / "no-key.sqlite3")
     with TestClient(app) as client:
         response = client.post(
@@ -395,7 +395,7 @@ def test_agent_requires_anthropic_key_when_not_injected(tmp_path, monkeypatch):
 
 
 def test_conversation_history_is_scoped_per_session(tmp_path):
-    fake = FakeAnthropic(
+    fake = FakeLLM(
         [
             response(text_block("I hear you.")),
             response(text_block("I can help.")),
@@ -409,7 +409,7 @@ def test_conversation_history_is_scoped_per_session(tmp_path):
             "clarifying_question": "",
         },
     )
-    app = create_app(tmp_path / "history.sqlite3", anthropic_client=fake)
+    app = create_app(tmp_path / "history.sqlite3", llm_client=fake)
     with TestClient(app) as client:
         for session_id, text in [
             ("session-a", "private first-session phrase"),

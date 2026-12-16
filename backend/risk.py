@@ -1,4 +1,4 @@
-"""Rules + Anthropic LLM pre-payment risk scoring."""
+"""Rules + Groq LLM pre-payment risk scoring."""
 
 import json
 import re

@@ -1,4 +1,4 @@
-"""Anthropic-backed, in-memory conversational tool orchestrator for RakShak."""
+"""Groq-backed, in-memory conversational tool orchestrator for RakShak."""
 
 import json
 import os
@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from agent_prompts import CLASSIFIER_SYSTEM_PROMPT, SYSTEM_PROMPT
 from database import Database, utc_now
 from dossier import DossierDetailsMismatch, DossierNotReady, DossierService, TransactionNotFound
+from llm_client import GroqLLMClient
 import psp_mock
 from privacy import redact_sensitive_data
 from risk import score_precheck
@@ -150,11 +151,11 @@ CLASSIFIER_TOOL = {
 
 
 class AgentConfigurationError(RuntimeError):
-    """Raised when live Anthropic credentials are missing."""
+    """Raised when live Groq credentials are missing."""
 
 
 class AgentProviderError(RuntimeError):
-    """Raised when the main Anthropic conversation call fails."""
+    """Raised when the configured LLM conversation call fails."""
 
 
 @dataclass
@@ -185,7 +186,7 @@ class AgentService:
     ):
         self.database = database
         self._client = client
-        self.model_name = model_name or os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+        self.model_name = model_name or os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
         self._sessions: dict[str, AgentSession] = {}
         self._sessions_lock = Lock()
         self.dossiers = DossierService(
@@ -202,12 +203,12 @@ class AgentService:
     def _get_client(self) -> Any:
         if self._client is not None:
             return self._client
-        api_key = os.getenv("ANTHROPIC_API_KEY")
+        api_key = os.getenv("GROQ_API_KEY")
         if not api_key:
-            raise AgentConfigurationError("ANTHROPIC_API_KEY is not configured")
-        from anthropic import Anthropic
+            raise AgentConfigurationError("GROQ_API_KEY is not configured")
+        from groq import Groq
 
-        self._client = Anthropic(api_key=api_key, timeout=45.0, max_retries=1)
+        self._client = GroqLLMClient(Groq(api_key=api_key, timeout=45.0, max_retries=1))
         return self._client
 
     def _transition(
@@ -227,7 +228,7 @@ class AgentService:
         )
 
     def _classify(self, evidence: str, lang: str) -> dict[str, Any]:
-        """Run a second constrained Anthropic tool call for a typed classification."""
+        """Run a second constrained Groq tool call for a typed classification."""
         response = self._get_client().messages.create(
             model=self.model_name,
             system=(
@@ -619,7 +620,7 @@ class AgentService:
             except AgentProviderError:
                 raise
             except Exception as error:
-                raise AgentProviderError("Anthropic request failed") from error
+                raise AgentProviderError("Groq LLM request failed") from error
 
             if context.dossier_ready:
                 self._transition(session_id, context, "done")
