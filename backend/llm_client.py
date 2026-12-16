@@ -11,13 +11,20 @@ def provider_error_summary(error: Exception) -> str:
     status = getattr(error, "status_code", None)
     code = getattr(error, "code", None)
     body = getattr(error, "body", None)
+    reason = None
     if not code and isinstance(body, dict):
         details = body.get("error", body)
         if isinstance(details, dict):
             code = details.get("code")
+            failed = details.get("failed_generation")
+            if isinstance(failed, dict):
+                reason = failed.get("reason")
     safe_code = re.sub(r"[^A-Za-z0-9_.-]", "", str(code)) if code else ""
+    safe_reason = re.sub(r"[^A-Za-z0-9 .,;:_-]", "", str(reason))[:100] if reason else ""
     if status:
         suffix = f", code={safe_code}" if safe_code else ""
+        if safe_reason:
+            suffix += f", reason={safe_reason}"
         return f"Groq request failed (HTTP {status}{suffix})"
     return f"Groq request failed ({type(error).__name__})"
 
@@ -134,7 +141,30 @@ class _Messages:
         if tool_choice is not None:
             kwargs["tool_choice"] = self._tool_choice(tool_choice)
 
-        response = self.client.chat.completions.create(**kwargs)
+        response = None
+        for attempt, temperature in enumerate((0.2, 0.0)):
+            try:
+                response = self.client.chat.completions.create(
+                    **kwargs,
+                    temperature=temperature,
+                )
+                break
+            except Exception as error:
+                body = getattr(error, "body", None)
+                details = body.get("error", body) if isinstance(body, dict) else {}
+                is_tool_use_failure = (
+                    getattr(error, "status_code", None) == 400
+                    and isinstance(details, dict)
+                    and details.get("code") == "tool_use_failed"
+                )
+                if attempt == 0 and is_tool_use_failure:
+                    # Groq documents malformed tool-call generation as retryable;
+                    # lower temperature once while retaining the same safety schema.
+                    continue
+                raise
+
+        if response is None:
+            raise RuntimeError("Groq returned no chat completion")
         message = response.choices[0].message
         content: list[Any] = []
         if message.content:
