@@ -1,18 +1,28 @@
-"""RakShak AI Phase 2B API with a live Anthropic agent and clearly marked mocks."""
+"""RakShak AI Phase 3B API with a live Anthropic agent and clearly marked mocks."""
 
-from contextlib import asynccontextmanager
+import asyncio
+import os
+import re
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from agent import AgentConfigurationError, AgentProviderError, AgentService
 from database import Database
+from dossier import DossierNotReady
 from models import (
     AgentMessageRequest,
     AgentMessageResponse,
+    DossierResponse,
     FreezeResponse,
+    MarkLegitResponse,
+    MetricsResponse,
+    PrecheckRequest,
+    PrecheckResponse,
     RevokeMandatesResponse,
     SessionRequest,
     Transaction,
@@ -27,21 +37,39 @@ def create_app(
     model_name: str | None = None,
 ) -> FastAPI:
     database = Database(db_path)
-    agent_service = AgentService(database, client=anthropic_client, model_name=model_name)
+    files_dir = (
+        Path(db_path).parent / "generated_files"
+        if db_path and str(db_path) != ":memory:"
+        else Path(__file__).with_name("generated_files")
+    )
+    agent_service = AgentService(
+        database,
+        client=anthropic_client,
+        model_name=model_name,
+        files_dir=files_dir,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         database.initialize(seed=True)
-        yield
+        retention_minutes = max(1, int(os.getenv("TRANSCRIPT_RETENTION_MINUTES", "1440")))
+        purge_task = asyncio.create_task(purge_transcripts_nightly(agent_service, retention_minutes))
+        try:
+            yield
+        finally:
+            purge_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await purge_task
 
     app = FastAPI(
         title="RakShak AI API",
         description="Prototype backend using local seed data and MOCK financial-service adapters.",
-        version="0.1.0",
+        version="0.3.0",
         lifespan=lifespan,
     )
     app.state.database = database
     app.state.agent_service = agent_service
+    app.state.generated_files = files_dir
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173"],
@@ -67,6 +95,64 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(error)) from error
         except AgentProviderError as error:
             raise HTTPException(status_code=502, detail=str(error)) from error
+        except Exception as error:
+            raise HTTPException(status_code=502, detail="Agent request failed") from error
+
+    @app.post("/api/dossier/{session_id}", response_model=DossierResponse)
+    def create_dossier(session_id: str):
+        if not _valid_session_id(session_id):
+            raise HTTPException(status_code=422, detail="Invalid session_id")
+        try:
+            return agent_service.create_dossier(session_id)
+        except DossierNotReady as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except AgentConfigurationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except AgentProviderError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        except Exception as error:
+            raise HTTPException(status_code=502, detail="Dossier generation failed") from error
+
+    @app.get("/files/{dossier_id}.pdf")
+    def get_dossier_pdf(dossier_id: str):
+        if not re.fullmatch(r"[0-9a-f]{32}", dossier_id):
+            raise HTTPException(status_code=404, detail="Dossier not found")
+        file_path = agent_service.dossiers.pdf_path(dossier_id)
+        if file_path is None:
+            raise HTTPException(status_code=404, detail="Dossier PDF not found")
+        return FileResponse(
+            file_path,
+            media_type="application/pdf",
+            filename=f"{dossier_id}.pdf",
+        )
+
+    @app.post("/api/precheck", response_model=PrecheckResponse)
+    def precheck(body: PrecheckRequest):
+        try:
+            return agent_service.score_precheck(body)
+        except AgentConfigurationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except Exception as error:
+            raise HTTPException(status_code=502, detail="Risk model request failed") from error
+
+    @app.post("/api/sessions/{session_id}/mark-legit", response_model=MarkLegitResponse)
+    def mark_session_legit(session_id: str):
+        if not _valid_session_id(session_id):
+            raise HTTPException(status_code=422, detail="Invalid session_id")
+        if not database.has_session_action(session_id, "agent_open"):
+            raise HTTPException(status_code=404, detail="Agent session not found")
+        if not database.has_session_action(session_id, "freeze_outgoing"):
+            raise HTTPException(status_code=409, detail="This session has no recorded freeze to mark as legitimate")
+        timestamp = database.record_event(
+            session_id,
+            "user_marked_legit",
+            {"user_says_legit": True},
+        )
+        return {"marked_legit": True, "ts": timestamp}
+
+    @app.get("/api/metrics", response_model=MetricsResponse)
+    def get_metrics():
+        return database.metrics()
 
     @app.post("/api/actions/freeze", response_model=FreezeResponse)
     def freeze_transfers(body: SessionRequest):
@@ -93,6 +179,19 @@ def create_app(
         return {"revoked": revoked, "ts": timestamp}
 
     return app
+
+
+def _valid_session_id(session_id: str) -> bool:
+    return bool(session_id) and len(session_id) <= 128 and re.fullmatch(
+        r"[A-Za-z0-9_-]+", session_id
+    ) is not None
+
+
+async def purge_transcripts_nightly(agent_service: AgentService, retention_minutes: int) -> None:
+    """Purge old RAM-only transcripts every 24 hours; keep SQLite redacted metadata."""
+    while True:
+        await asyncio.sleep(24 * 60 * 60)
+        agent_service.purge_expired_transcripts(retention_minutes)
 
 
 app = create_app()
