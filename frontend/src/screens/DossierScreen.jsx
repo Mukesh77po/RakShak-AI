@@ -63,7 +63,11 @@ function FieldRows({ value }) {
             <dt>{readableKey(key)}</dt>
             <dd>
               {Array.isArray(fieldValue)
-                ? fieldValue.join(", ")
+                ? fieldValue.every((item) => item === null || ["string", "number", "boolean"].includes(typeof item))
+                  ? fieldValue.join(", ")
+                  : <div className="payload-array">{fieldValue.map((item, index) => (
+                    <FieldRows value={item && typeof item === "object" ? item : { item }} key={`${key}-${index}`} />
+                  ))}</div>
                 : nested
                   ? <FieldRows value={fieldValue} />
                   : String(fieldValue ?? "—")}
