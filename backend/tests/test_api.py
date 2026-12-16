@@ -46,7 +46,7 @@ def test_freeze_persists_blocks_mock_transfer_and_records_event(tmp_path):
             event = connection.execute(
                 "SELECT session_id, action, ts FROM session_events"
             ).fetchone()
-        assert event["session_id"] == "session-test"
+        assert event["session_id"] == database.session_key("session-test")
         assert event["action"] == "freeze_outgoing"
         assert event["ts"] == response.json()["ts"]
 
@@ -67,6 +67,6 @@ def test_revoke_mandates_and_record_event(tmp_path):
             event = connection.execute(
                 "SELECT session_id, action, details_json FROM session_events"
             ).fetchone()
-        assert event["session_id"] == "session-revoke"
+        assert event["session_id"] == database.session_key("session-revoke")
         assert event["action"] == "revoke_mandates"
         assert json.loads(event["details_json"])["revoked_mandate_ids"] == response.json()["revoked"]
