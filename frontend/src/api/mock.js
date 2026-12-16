@@ -34,17 +34,19 @@ export async function getMetrics() {
 
 export async function sendAgentMessage({ session_id, text, lang }) {
   await wait(650);
+  const toolTimestamp = new Date().toISOString();
   return {
     reply_text: messages[lang]?.demoResponse || messages.en.demoResponse,
     lang,
     intent: "report_suspicious_payment",
-    fraud_type: "qr_collect",
+    fraud_type: "fake_qr_collect",
     severity: "high",
     tool_calls: [
-      { name: "freeze_outgoing_payments", args: { session_id }, status: "done", ts: new Date().toISOString() },
-      { name: "trace_last_transaction", args: { session_id }, status: "done", ts: new Date().toISOString() },
-      { name: "classify_fraud", args: { fraud_type: "qr_collect", severity: "high" }, status: "done", ts: new Date().toISOString() },
-      { name: "generate_dispute_dossier", args: { session_id }, status: "done", ts: new Date().toISOString() },
+      { name: "freeze_transfers", args: { session_id }, status: "done", ts: toolTimestamp },
+      { name: "revoke_mandates", args: { session_id }, status: "done", ts: toolTimestamp },
+      { name: "fetch_transaction", args: { session_id }, status: "done", ts: toolTimestamp },
+      { name: "classify_fraud", args: { fraud_type: "fake_qr_collect", severity: "high" }, status: "done", ts: toolTimestamp },
+      { name: "generate_dossier", args: { session_id }, status: "done", ts: toolTimestamp },
     ],
     state: "done",
   };
