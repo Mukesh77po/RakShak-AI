@@ -1,4 +1,4 @@
-"""Live 12-utterance agent evaluation; requires ANTHROPIC_API_KEY in backend/.env."""
+"""Live 12-utterance agent evaluation; requires GROQ_API_KEY in backend/.env."""
 
 import json
 import os
@@ -61,7 +61,7 @@ def _response(*blocks):
     return SimpleNamespace(content=list(blocks))
 
 
-class _MockEvalAnthropic:
+class _MockEvalLLM:
     """Offline scripted LLM for deterministic end-to-end PSP/UDIR/PDF testing."""
 
     def __init__(self, fraud_type):
@@ -121,7 +121,7 @@ def run_mock_end_to_end():
             with tempfile.TemporaryDirectory(prefix="rakshak-mock-eval-") as temp_dir:
                 app = create_app(
                     Path(temp_dir) / "mock-eval.sqlite3",
-                    anthropic_client=_MockEvalAnthropic(fraud_type),
+                    llm_client=_MockEvalLLM(fraud_type),
                     model_name="mock-eval-model",
                 )
                 with TestClient(app) as client:
@@ -227,12 +227,12 @@ def order_is_correct(tool_calls):
 
 def main():
     mock_e2e = run_mock_end_to_end()
-    if not os.getenv("ANTHROPIC_API_KEY"):
+    if not os.getenv("GROQ_API_KEY"):
         print(
             json.dumps(
                 {
                     "status": "skipped",
-                    "reason": "ANTHROPIC_API_KEY is not configured",
+                    "reason": "GROQ_API_KEY is not configured",
                     "mock_e2e": mock_e2e,
                     "cases_total": len(CASES),
                     "cases_completed": 0,

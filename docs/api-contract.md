@@ -73,7 +73,7 @@ Response:
 }
 ```
 
-Session state is one of `listening | triaging | containing | filing | done`. In Phase 2B this endpoint uses Anthropic tool calling; conversation history is kept in process memory only.
+Session state is one of `listening | triaging | containing | filing | done`. The backend uses Groq tool calling; conversation history is kept in process memory only.
 
 ### `POST /api/actions/freeze`
 
