@@ -137,6 +137,10 @@ def run_mock_end_to_end():
                     dossier_response = client.post("/api/dossier/eval-mock")
                     dossier_data = dossier_response.json()
                     pdf_response = client.get(dossier_data["pdf_url"])
+                    confirmation_response = client.post(
+                        "/api/dossier/eval-mock/confirm",
+                        json={"utr": dossier_data["udir_payload"]["utr"]},
+                    )
                     events = app.state.database.get_session_events("eval-mock")
                     metrics = app.state.database.metrics()
                 opened = next(event["ts"] for event in events if event["action"] == "agent_open")
@@ -161,6 +165,7 @@ def run_mock_end_to_end():
                 passed = (
                     agent_response.status_code == 200
                     and dossier_response.status_code == 200
+                    and confirmation_response.status_code == 200
                     and metrics["median_ttcf_sec"] < 90
                     and 0 <= ttcf_sec < 90
                     and json_valid
@@ -175,6 +180,7 @@ def run_mock_end_to_end():
                         "ttcf_under_90": 0 <= ttcf_sec < 90,
                         "json_valid": json_valid,
                         "pdf_valid": pdf_valid,
+                        "details_confirmed": confirmation_response.status_code == 200,
                         "tool_order_correct": tool_order_valid,
                         "passed": passed,
                         "latency_ms": round((time.perf_counter() - started) * 1000, 1),
@@ -272,6 +278,14 @@ def main():
                         if dossier_data
                         else None
                     )
+                    confirmation_response = (
+                        client.post(
+                            f"/api/dossier/eval-{index}/confirm",
+                            json={"utr": dossier_data["udir_payload"]["utr"]},
+                        )
+                        if dossier_data
+                        else None
+                    )
                     events = app.state.database.get_session_events(f"eval-{index}")
                     opened_at = next((event["ts"] for event in events if event["action"] == "agent_open"), None)
                     generated_at = next(
@@ -311,6 +325,7 @@ def main():
                     "ttcf_under_90": False,
                     "pdf_valid": False,
                     "json_valid": False,
+                    "details_confirmed": False,
                     "e2e_pass": False,
                     "error": type(error).__name__,
                     "latency_ms": round((time.perf_counter() - started) * 1000, 1),
@@ -333,11 +348,16 @@ def main():
                     "ttcf_under_90": ttcf_sec is not None and 0 <= ttcf_sec < 90,
                     "pdf_valid": pdf_valid,
                     "json_valid": json_valid,
+                    "details_confirmed": bool(
+                        confirmation_response and confirmation_response.status_code == 200
+                    ),
                     "e2e_pass": (
                         ttcf_sec is not None
                         and 0 <= ttcf_sec < 90
                         and pdf_valid
                         and json_valid
+                        and confirmation_response is not None
+                        and confirmation_response.status_code == 200
                     ),
                     "session_median_ttcf_sec": db_metrics["median_ttcf_sec"],
                     "tools": [call["name"] for call in tool_calls],
@@ -358,6 +378,7 @@ def main():
                     "ttcf_under_90": False,
                     "pdf_valid": False,
                     "json_valid": False,
+                    "details_confirmed": False,
                     "e2e_pass": False,
                     "error": f"HTTP {response.status_code}",
                     "latency_ms": latency_ms,
