@@ -109,7 +109,7 @@ class _Messages:
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": self._messages(system, messages),
-            "max_tokens": max_tokens,
+            "max_completion_tokens": max_tokens,
         }
         converted_tools = self._tools(tools)
         if converted_tools:
