@@ -1,14 +1,17 @@
-"""RakShak AI Phase 1B API: seeded local data and clearly marked mock PSP actions."""
+"""RakShak AI Phase 2B API with a live Anthropic agent and clearly marked mocks."""
 
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from agent import AgentConfigurationError, AgentProviderError, AgentService
 from database import Database
 from models import (
+    AgentMessageRequest,
+    AgentMessageResponse,
     FreezeResponse,
     RevokeMandatesResponse,
     SessionRequest,
@@ -18,8 +21,13 @@ from models import (
 import psp_mock
 
 
-def create_app(db_path: str | Path | None = None) -> FastAPI:
+def create_app(
+    db_path: str | Path | None = None,
+    anthropic_client=None,
+    model_name: str | None = None,
+) -> FastAPI:
     database = Database(db_path)
+    agent_service = AgentService(database, client=anthropic_client, model_name=model_name)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -33,6 +41,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.database = database
+    app.state.agent_service = agent_service
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173"],
@@ -50,6 +59,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def get_transactions(limit: Annotated[int, Query(ge=1, le=100)] = 10):
         return database.get_transactions(limit)
 
+    @app.post("/api/agent/message", response_model=AgentMessageResponse)
+    def agent_message(body: AgentMessageRequest):
+        try:
+            return agent_service.handle_message(body)
+        except AgentConfigurationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except AgentProviderError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+
     @app.post("/api/actions/freeze", response_model=FreezeResponse)
     def freeze_transfers(body: SessionRequest):
         session_id = body.session_id
@@ -65,11 +83,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.post("/api/actions/revoke-mandates", response_model=RevokeMandatesResponse)
     def revoke_mandates(body: SessionRequest):
         session_id = body.session_id
+        psp_result = psp_mock.revoke_mandates()
         revoked = database.revoke_active_mandates()
         timestamp = database.record_event(
             session_id,
             "revoke_mandates",
-            {"revoked_mandate_ids": revoked, "provider": "MOCK_PSP"},
+            {"revoked_mandate_ids": revoked, "provider": psp_result["provider"]},
         )
         return {"revoked": revoked, "ts": timestamp}
 

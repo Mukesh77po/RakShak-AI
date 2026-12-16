@@ -32,9 +32,9 @@ class Transaction(BaseModel):
 
 
 class AgentMessageRequest(BaseModel):
-    session_id: str
-    text: str
-    lang: str
+    session_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    text: str = Field(min_length=1, max_length=4000)
+    lang: Literal["hi", "kn", "ta", "en"]
 
 
 class ToolCall(BaseModel):
@@ -55,7 +55,7 @@ class AgentMessageResponse(BaseModel):
 
 
 class SessionRequest(BaseModel):
-    session_id: str
+    session_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class FreezeResponse(BaseModel):

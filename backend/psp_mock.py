@@ -6,6 +6,11 @@ def freeze_outgoing() -> dict[str, str]:
     return {"status": "frozen", "provider": "MOCK_PSP"}
 
 
+def revoke_mandates() -> dict[str, str]:
+    """MOCK: acknowledge an AutoPay mandate revocation request."""
+    return {"status": "revocation_requested", "provider": "MOCK_PSP"}
+
+
 def attempt_transfer(is_frozen: bool, amount: float) -> dict[str, object]:
     """MOCK: model PSP enforcement; a frozen account blocks subsequent transfers."""
     if is_frozen:
