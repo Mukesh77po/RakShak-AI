@@ -1,108 +1,116 @@
 # RakShak AI
 
-**A vernacular, voice-first UPI fraud first responder.** RakShak helps users and merchants pause risky payments, contain a suspected loss, check transaction evidence, and prepare a dispute draft for review.
+**A first-response prototype for UPI payment safety.** RakShak helps people pause before a risky payment, describe a suspected scam, verify transaction details, and prepare a reviewable incident draft.
 
-> **Prototype notice:** Wallet, PSP, NPCI UDIR, I4C/1930 and submission behavior is simulated. This project does not access or freeze real accounts, contact a bank, submit a police complaint, or recover money.
+> **Prototype only:** Screenshots and default demo mode use synthetic data and scripted responses. PSP actions, NPCI UDIR/I4C payloads, and submission are simulated. RakShak does not access or freeze real accounts, contact a bank, file a complaint, or recover money.
 
-![RakShak dossier verification screen showing fetched transaction details, UTR read-back, and a disabled simulated submission until confirmation](docs/screenshots/dossier-verification.png)
+## Demo preview
 
-*Demo UI and transaction data. The draft stays unsubmitted until the user verifies its details.*
+| Home | Pre-payment warning |
+| --- | --- |
+| <img src="docs/screenshots/home-dashboard.png" width="320" alt="RakShak home screen with synthetic transactions and safety snapshot"> | <img src="docs/screenshots/precheck-warning.png" width="320" alt="Mock warning explaining risk signals for a first-time payee payment"> |
 
-## What the demo does
+| Evidence review | Merchant Soundbox |
+| --- | --- |
+| <img src="docs/screenshots/dossier-review.png" width="320" alt="User reviewing the transaction UTR, amount, payee, and incident details"> | <img src="docs/screenshots/merchant-soundbox.png" width="320" alt="Soundbox merchant demo with simulated payments and double-debit reporting"> |
 
-1. **Voice-first emergency help:** The user gives explicit consent, then describes what happened in Hindi, Kannada, Tamil, or English. The browser handles speech input/output; a Groq tool-calling agent classifies the incident and orchestrates the mock actions.
-2. **Containment before questions:** For a sufficiently confident incident, the agent freezes outgoing transfers and revokes AutoPay mandates through clearly labelled mock PSP functions.
-3. **Evidence review:** It fetches a seeded transaction, classifies the reported fraud, and creates a mock UDIR-shaped payload plus a cybercrime-style report. Users can hear the UTR read back in groups of four, choose another fetched transaction if the match is wrong, and must confirm the current UTR before the simulated filing action is enabled.
-4. **Pre-payment warning:** The hybrid rules/LLM precheck evaluates a first-time payee, synthetic VPA risk flag, active-call signal, amount relative to the user's average, and optional urgency text. It returns reason codes and a warning in the selected language.
-5. **Merchant demo:** The Soundbox screen simulates incoming payment announcements and reporting a double debit.
+## What it demonstrates
 
-The home screen shows the TTCF snapshot. The backend measures TTCF from `agent_open` to explicit dossier-detail confirmation, with a prototype target under 90 seconds. This is a demo metric, not a measured real-world service result.
+- **Before a payment:** A contextual precheck explains signals such as a first-time payee, active call, high amount, and urgency language.
+- **After a suspected loss:** A consent-first, multilingual flow accepts voice or typed descriptions in English, Hindi, Kannada, or Tamil.
+- **AI-assisted triage (live mode):** A Groq model interprets the report, classifies incident type and severity, and selects from backend-controlled tools. Structured outputs are used for classification and precheck results.
+- **Evidence stays reviewable:** Transaction details come from the configured data source, not model-generated guesses. Users can hear the UTR read aloud, choose another transaction, and confirm the displayed details.
+- **Merchant scenario:** A Soundbox demo simulates incoming payments and double-debit reporting.
 
-## Try the four seeded incident scenarios
+**Mock mode does not call Groq.** It uses deterministic local fixtures so the UI can be demonstrated without credentials or a running API. The emergency response and action timeline shown in mock mode are scripted.
 
-The SQLite seed data contains examples for:
+## Run the demo locally
 
-- Fake QR / collect-request fraud
-- Screen-share scam
-- Accidental transfer
-- Merchant double-debit (two UTRs)
+The quickest option is the frontend's default mock mode; **no Groq key or backend is needed**.
 
-The eval script also runs a scripted end-to-end mock test across all four, checking confirmation, TTCF under 90 seconds, JSON validity, and the generated PDF. The **live LLM classification scores** require a Groq API key; the offline mock E2E does not.
+In Windows CMD:
 
-## Run locally
-
-### Backend
-
-From `backend/`:
-
-```powershell
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-Set `GROQ_API_KEY` in `.env` to a key from the Groq Console, and optionally set `GROQ_MODEL` to a currently available Groq model with tool-calling support. Then start FastAPI:
-
-```powershell
-python -m uvicorn main:app --reload --port 8000
-```
-
-API docs: <http://localhost:8000/docs>
-
-### Frontend
-
-From `frontend/`:
-
-```powershell
+```cmd
+cd frontend
 npm ci
-Copy-Item .env.example .env
+if not exist .env copy .env.example .env
 npm run dev -- --port 3001
 ```
 
-The frontend defaults to clearly labelled local mock data and needs no LLM key in that mode. To use the FastAPI/Groq backend, set `VITE_USE_MOCK=false` in `frontend/.env` and set `VITE_API_BASE_URL=http://localhost:8000`.
+Open <http://localhost:3001>. Confirm `VITE_USE_MOCK=true` in `frontend/.env` for the scripted demo. Restart Vite after changing `.env`.
 
-## Test and evaluate
+## Run with the live Groq backend
+
+In a separate terminal, configure and start the backend:
+
+```cmd
+cd backend
+python -m pip install -r requirements.txt
+if not exist .env copy .env.example .env
+notepad .env
+```
+
+Set `GROQ_API_KEY` to your private Groq key and select a model available to your account, for example:
+
+```env
+GROQ_MODEL=openai/gpt-oss-20b
+```
+
+Do not commit or share `.env`. Start FastAPI:
+
+```cmd
+python -m uvicorn main:app --reload --port 8000
+```
+
+Then set these values in `frontend/.env`, restart Vite, and open the UI:
+
+```env
+VITE_USE_MOCK=false
+VITE_API_BASE_URL=http://localhost:8000
+```
+
+API documentation is at <http://localhost:8000/docs>; health check: <http://localhost:8000/health>.
+
+## Test
 
 From the repository root:
 
-```powershell
+```cmd
 python -m pytest
 ```
 
-From `backend/`:
+To run the backend evaluation from `backend/`:
 
-```powershell
-python tests/eval_agent.py
+```cmd
+python tests\eval_agent.py
 ```
 
-The eval prints a JSON report. With no Groq key, it reports live LLM metrics as skipped and still runs the four scripted mock E2E cases.
+Without a Groq key, live-model metrics are skipped while the four mock end-to-end scenarios still run.
 
-## Main API flows
+## Safety and privacy notes
+
+- Explicit user consent is required before voice input; typed input is also available. Raw audio is not stored by this prototype.
+- Demo transactions and PSP/UDIR/I4C integrations are synthetic or mocked. A generated report is a draft for review, not a submitted complaint.
+- In live mode, the backend validates and limits agent actions. Any production integration would require authorized financial partners, user consent, security review, and operational approval.
+- The TTCF figures shown in the app are prototype/demo metrics, not validated real-world performance claims.
+
+## Project structure
+
+```text
+frontend/             React + Vite user interface and local mock mode
+backend/              FastAPI API, Groq agent, SQLite, and mock adapters
+docs/screenshots/      README demo screenshots
+docs/api-contract.md   API schemas and integration notes
+```
+
+## API overview
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/user/me`, `GET /api/transactions` | Seeded demo user, mandates, and transactions |
-| `POST /api/agent/message` | Groq conversation, classification, and ordered tools |
-| `POST /api/actions/freeze`, `POST /api/actions/revoke-mandates` | Mock containment actions |
-| `POST /api/dossier/{session_id}` | Build or retrieve a review-only dossier |
-| `POST /api/dossier/{session_id}/select-transaction` | Rebuild the draft from an exact UTR in mock history |
-| `POST /api/dossier/{session_id}/confirm` | Record confirmation of the UTR currently in the draft |
-| `GET /files/{dossier_id}.pdf` | Download the generated PDF; footer says “Prototype - simulated filing” |
-| `POST /api/precheck` | Hybrid rules/LLM pre-payment risk warning |
-| `GET /api/metrics`, `POST /api/sessions/{id}/mark-legit` | TTCF, containment, and simulated false-positive metrics |
-
-The shared schemas and examples are in [`docs/api-contract.md`](docs/api-contract.md). The precheck request keeps its original fields and accepts optional `lang` and `urgency_text` for localized urgency detection.
-
-## Privacy and safety
-
-- The client must get explicit consent before listening or taking action. Raw audio is not stored; bounded transcripts stay in process memory and are purged after the configured idle retention period.
-- SQLite keeps redacted action/dispute metadata and hashed session identifiers, not raw transcripts.
-- Freeze/revoke tools are confidence-gated and bound to the active session. A dossier can only be confirmed for the UTR currently in its draft.
-- Numeric identifiers are redacted where appropriate. The dossier, PDF, blacklist, precheck, and PSP actions are all mock/demo artifacts; review them before any real-world use.
-
-## Repository layout
-
-```text
-frontend/             React + Vite prototype UI
-backend/              FastAPI API, Groq agent, SQLite, mock adapters
-docs/api-contract.md  Shared API contract and mock/integration notes
-```
+| `POST /api/precheck` | Explainable pre-payment warning |
+| `POST /api/agent/message` | Live Groq triage and tool orchestration |
+| `POST /api/actions/freeze` and `/api/actions/revoke-mandates` | Simulated containment actions |
+| `POST /api/dossier/{session_id}` | Create a review-only incident dossier |
+| `POST /api/dossier/{session_id}/select-transaction` | Rebuild draft for a selected UTR |
+| `POST /api/dossier/{session_id}/confirm` | Confirm the UTR currently in the draft |
+| `GET /files/{dossier_id}.pdf` | Download the generated, clearly labelled mock PDF |
