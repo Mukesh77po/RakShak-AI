@@ -2,9 +2,12 @@
 
 import json
 import logging
+import os
 import re
 from types import SimpleNamespace
 from typing import Any
+
+from privacy import redact_sensitive_text
 
 logger = logging.getLogger(__name__)
 
@@ -15,20 +18,42 @@ def provider_error_summary(error: Exception, provider: str = "AI") -> str:
     code = getattr(error, "code", None)
     body = getattr(error, "body", None)
     reason = None
+    message = None
     if isinstance(body, dict):
         details = body.get("error", body)
         if isinstance(details, dict):
             code = code or details.get("code")
+            message = details.get("message")
             failed = details.get("failed_generation")
             if isinstance(failed, dict):
                 reason = failed.get("reason")
     safe_code = re.sub(r"[^A-Za-z0-9_.-]", "", str(code)) if code else ""
     safe_reason = re.sub(r"[^A-Za-z0-9 .,;:_-]", "", str(reason))[:100] if reason else ""
+    safe_message = ""
+    if message:
+        message_text = redact_sensitive_text(re.sub(r"\s+", " ", str(message)).strip())
+        for key_name in ("GEMINI_API_KEY", "GROQ_API_KEY", "SERPAPI_KEY", "SARVAM_API_KEY"):
+            secret = os.getenv(key_name)
+            if secret:
+                message_text = message_text.replace(secret, "[redacted]")
+        message_text = re.sub(
+            r"\b[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\b",
+            "[redacted-vpa]",
+            message_text,
+        )
+        message_text = re.sub(
+            r"\b(?:AIza[0-9A-Za-z_-]{16,}|gsk_[0-9A-Za-z_-]+)\b",
+            "[redacted]",
+            message_text,
+        )
+        safe_message = re.sub(r"[^A-Za-z0-9 _.,;:()/'\"=-]", "", message_text)[:140]
     safe_provider = re.sub(r"[^A-Za-z0-9_-]", "", provider) or "AI"
     if status:
         suffix = f", code={safe_code}" if safe_code else ""
         if safe_reason:
             suffix += f", reason={safe_reason}"
+        if safe_message:
+            suffix += f", message={safe_message}"
         return f"{safe_provider} request failed (HTTP {status}{suffix})"
     return f"{safe_provider} request failed ({type(error).__name__})"
 
@@ -49,7 +74,7 @@ class _Messages:
     @staticmethod
     def _retryable_gemini_error(error: Exception) -> bool:
         status = getattr(error, "status_code", None)
-        if status in {404, 408, 429, 500, 502, 503, 504}:
+        if status in {400, 404, 408, 429, 500, 502, 503, 504}:
             return True
         return type(error).__name__ in {
             "APITimeoutError",
@@ -99,8 +124,7 @@ class _Messages:
             return {"type": "function", "function": {"name": choice["name"]}}
         return choice
 
-    @staticmethod
-    def _messages(system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _messages(self, system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         converted: list[dict[str, Any]] = [{"role": "system", "content": system}]
         for message in messages:
             role = message["role"]
@@ -124,17 +148,25 @@ class _Messages:
                             "name": block["name"],
                             "arguments": json.dumps(block.get("input", {}), ensure_ascii=False),
                         },
+                        **(
+                            {"extra_content": block["extra_content"]}
+                            if self.provider == "gemini" and block.get("extra_content")
+                            else {}
+                        ),
                     }
                     for block in blocks
                     if isinstance(block, dict) and block.get("type") == "tool_use"
                 ]
-                converted.append(
-                    {
-                        "role": "assistant",
-                        "content": text or None,
-                        **({"tool_calls": tool_calls} if tool_calls else {}),
-                    }
-                )
+                assistant_message: dict[str, Any] = {"role": "assistant"}
+                if text:
+                    assistant_message["content"] = text
+                elif self.provider != "gemini":
+                    assistant_message["content"] = None
+                elif not tool_calls:
+                    assistant_message["content"] = ""
+                if tool_calls:
+                    assistant_message["tool_calls"] = tool_calls
+                converted.append(assistant_message)
             elif role == "user":
                 tool_results = [
                     block
@@ -295,12 +327,20 @@ class _Messages:
                 arguments = json.loads(call.function.arguments or "{}")
             except (TypeError, json.JSONDecodeError):
                 arguments = {}
+            extra_content = getattr(call, "extra_content", None)
+            if extra_content is None:
+                extra_content = getattr(call, "model_extra", None)
+                if isinstance(extra_content, dict):
+                    extra_content = extra_content.get("extra_content")
+            if extra_content is None and hasattr(call, "model_dump"):
+                extra_content = call.model_dump(exclude_none=True).get("extra_content")
             content.append(
                 SimpleNamespace(
                     type="tool_use",
                     id=call.id,
                     name=call.function.name,
                     input=arguments,
+                    **({"extra_content": extra_content} if isinstance(extra_content, dict) else {}),
                 )
             )
         return SimpleNamespace(content=content)

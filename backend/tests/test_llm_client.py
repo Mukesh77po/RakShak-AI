@@ -17,7 +17,7 @@ class FakeGroqClient:
         return self.response
 
 
-def fake_response(*, text=None, tool_call=None):
+def fake_response(*, text=None, tool_call=None, tool_extra_content=None):
     calls = []
     if tool_call:
         name, arguments, call_id = tool_call
@@ -25,6 +25,7 @@ def fake_response(*, text=None, tool_call=None):
             SimpleNamespace(
                 id=call_id,
                 function=SimpleNamespace(name=name, arguments=json.dumps(arguments)),
+                extra_content=tool_extra_content,
             )
         )
     message = SimpleNamespace(content=text, tool_calls=calls)
@@ -129,7 +130,10 @@ def test_groq_error_diagnostic_shows_status_without_exposing_secret():
     error.status_code = 403
     error.body = {"error": {"code": "model_access_denied", "message": "secret gsk_do_not_show"}}
     summary = provider_error_summary(error)
-    assert summary == "AI request failed (HTTP 403, code=model_access_denied)"
+    assert summary == (
+        "AI request failed (HTTP 403, code=model_access_denied, "
+        "message=secret redacted)"
+    )
     assert "gsk_" not in summary
 
 
@@ -214,7 +218,83 @@ def test_gemini_function_tools_omit_openapi_only_schema_keywords():
     assert "additionalProperties" not in parameters["properties"]["details"]
 
 
-def test_gemini_timeout_falls_back_to_next_configured_flash_model():
+def test_gemini_tool_history_preserves_thought_signature_and_omits_null_content():
+    signature = {"google": {"thought_signature": "signature-data"}}
+    raw = FakeGroqClient(
+        fake_response(
+            text=None,
+            tool_call=("classify_fraud", {"evidence": "reported QR loss"}, "call-gemini"),
+            tool_extra_content=signature,
+        )
+    )
+    client = GeminiLLMClient(raw)
+    response = client.messages.create(
+        model="gemini-3.5-flash-lite",
+        system="system",
+        max_tokens=100,
+        messages=[{"role": "user", "content": "I lost money to a QR scam"}],
+        tools=[
+            {
+                "name": "classify_fraud",
+                "description": "Classify user evidence.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"evidence": {"type": "string"}},
+                },
+            }
+        ],
+    )
+    tool_block = response.content[0]
+    assert tool_block.extra_content == signature
+
+    client.messages.create(
+        model="gemini-3.5-flash-lite",
+        system="system",
+        max_tokens=100,
+        messages=[
+            {"role": "user", "content": "I lost money to a QR scam"},
+            {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": tool_block.id,
+                        "name": tool_block.name,
+                        "input": tool_block.input,
+                        "extra_content": tool_block.extra_content,
+                    }
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": tool_block.id,
+                        "content": '{"fraud_type":"fake_qr_collect"}',
+                        "is_error": False,
+                    }
+                ],
+            },
+        ],
+        tools=[
+            {
+                "name": "classify_fraud",
+                "description": "Classify user evidence.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"evidence": {"type": "string"}},
+                },
+            }
+        ],
+    )
+
+    assistant_tool_message = raw.last_request["messages"][2]
+    assert "content" not in assistant_tool_message
+    assert assistant_tool_message["tool_calls"][0]["extra_content"] == signature
+
+
+def test_gemini_model_error_falls_back_to_next_configured_flash_model():
     class FallbackGeminiClient(FakeGroqClient):
         def __init__(self):
             super().__init__(fake_response(text="ready on fallback"))
@@ -223,8 +303,14 @@ def test_gemini_timeout_falls_back_to_next_configured_flash_model():
         def create_completion(self, **kwargs):
             self.models.append(kwargs["model"])
             if len(self.models) == 1:
-                error = RuntimeError("request timed out")
-                error.status_code = 503
+                error = RuntimeError("model-specific function schema error")
+                error.status_code = 400
+                error.body = {
+                    "error": {
+                        "code": "invalid_argument",
+                        "message": "The selected model rejected the function schema.",
+                    }
+                }
                 raise error
             self.last_request = kwargs
             return self.response

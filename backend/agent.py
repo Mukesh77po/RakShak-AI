@@ -294,14 +294,16 @@ class AgentService:
             if block_type == "text":
                 normalized.append({"type": "text", "text": block.text})
             elif block_type == "tool_use":
-                normalized.append(
-                    {
-                        "type": "tool_use",
-                        "id": block.id,
-                        "name": block.name,
-                        "input": block.input,
-                    }
-                )
+                tool_block = {
+                    "type": "tool_use",
+                    "id": block.id,
+                    "name": block.name,
+                    "input": block.input,
+                }
+                extra_content = getattr(block, "extra_content", None)
+                if extra_content:
+                    tool_block["extra_content"] = extra_content
+                normalized.append(tool_block)
         return normalized
 
     @staticmethod

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 import pytest
 
+from agent import AgentService
 from main import create_app
 
 
@@ -413,6 +414,17 @@ def test_agent_requires_selected_provider_key_when_not_injected(tmp_path, monkey
         )
     assert response.status_code == 503
     assert "GEMINI_API_KEY" in response.json()["detail"]
+
+
+def test_agent_keeps_provider_metadata_attached_to_tool_calls():
+    block = tool_block("classify_fraud", {"evidence": "QR debit"}, "gemini-call")
+    block.extra_content = {"google": {"thought_signature": "sig"}}
+
+    normalized = AgentService._response_content(response(block))
+
+    assert normalized[0]["extra_content"] == {
+        "google": {"thought_signature": "sig"}
+    }
 
 
 def test_agent_builds_gemini_client_from_server_key_and_uses_google_endpoint(tmp_path, monkeypatch):
