@@ -45,7 +45,12 @@ class FakeDailyBriefingService:
 def test_health_and_vite_cors_preflight(tmp_path):
     with make_client(tmp_path) as client:
         assert client.get("/health").json() == {"ok": True}
-        for origin in ("http://localhost:3001", "http://localhost:5173"):
+        for origin in (
+            "http://localhost:3001",
+            "http://localhost:5173",
+            "http://localhost:3000",
+            "http://127.0.0.1:4173",
+        ):
             response = client.options(
                 "/api/user/me",
                 headers={

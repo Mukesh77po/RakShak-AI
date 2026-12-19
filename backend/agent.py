@@ -1,4 +1,4 @@
-"""Groq-backed, in-memory conversational tool orchestrator for RakShak."""
+"""Provider-backed, in-memory conversational tool orchestrator for RakShak."""
 
 import json
 import os
@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from agent_prompts import CLASSIFIER_SYSTEM_PROMPT, SYSTEM_PROMPT
 from database import Database, utc_now
 from dossier import DossierDetailsMismatch, DossierNotReady, DossierService, TransactionNotFound
-from llm_client import GroqLLMClient, provider_error_summary
+from llm_client import GeminiLLMClient, GroqLLMClient, provider_error_summary
 import psp_mock
 from privacy import redact_sensitive_data
 from risk import score_precheck
@@ -151,7 +151,7 @@ CLASSIFIER_TOOL = {
 
 
 class AgentConfigurationError(RuntimeError):
-    """Raised when live Groq credentials are missing."""
+    """Raised when the selected live LLM provider is not configured."""
 
 
 class AgentProviderError(RuntimeError):
@@ -183,10 +183,19 @@ class AgentService:
         client: Any | None = None,
         model_name: str | None = None,
         files_dir: str | Path | None = None,
+        provider_name: str | None = None,
     ):
         self.database = database
         self._client = client
-        self.model_name = model_name or os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+        self.provider_name = (
+            provider_name or os.getenv("LLM_PROVIDER", "gemini")
+        ).strip().lower()
+        if model_name:
+            self.model_name = model_name
+        elif self.provider_name == "groq":
+            self.model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+        else:
+            self.model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
         self._sessions: dict[str, AgentSession] = {}
         self._sessions_lock = Lock()
         self.dossiers = DossierService(
@@ -203,13 +212,32 @@ class AgentService:
     def _get_client(self) -> Any:
         if self._client is not None:
             return self._client
-        api_key = os.getenv("GROQ_API_KEY")
-        if not api_key:
-            raise AgentConfigurationError("GROQ_API_KEY is not configured")
-        from groq import Groq
+        if self.provider_name == "gemini":
+            api_key = os.getenv("GEMINI_API_KEY")
+            if not api_key:
+                raise AgentConfigurationError("GEMINI_API_KEY is not configured")
+            from openai import OpenAI
 
-        self._client = GroqLLMClient(Groq(api_key=api_key, timeout=45.0, max_retries=1))
-        return self._client
+            self._client = GeminiLLMClient(
+                OpenAI(
+                    api_key=api_key,
+                    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+                    timeout=45.0,
+                    max_retries=1,
+                )
+            )
+            return self._client
+        if self.provider_name == "groq":
+            api_key = os.getenv("GROQ_API_KEY")
+            if not api_key:
+                raise AgentConfigurationError("GROQ_API_KEY is not configured")
+            from groq import Groq
+
+            self._client = GroqLLMClient(
+                Groq(api_key=api_key, timeout=45.0, max_retries=1)
+            )
+            return self._client
+        raise AgentConfigurationError("LLM_PROVIDER must be 'gemini' or 'groq'")
 
     def _transition(
         self,
@@ -228,7 +256,7 @@ class AgentService:
         )
 
     def _classify(self, evidence: str, lang: str) -> dict[str, Any]:
-        """Run a second constrained Groq tool call for a typed classification."""
+        """Run a second constrained LLM call for a typed classification."""
         response = self._get_client().messages.create(
             model=self.model_name,
             system=(
@@ -620,7 +648,9 @@ class AgentService:
             except AgentProviderError:
                 raise
             except Exception as error:
-                raise AgentProviderError(provider_error_summary(error)) from error
+                raise AgentProviderError(
+                    provider_error_summary(error, self.provider_name.title())
+                ) from error
 
             if context.dossier_ready:
                 self._transition(session_id, context, "done")

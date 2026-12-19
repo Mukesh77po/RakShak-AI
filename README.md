@@ -23,16 +23,16 @@
 - **Before a payment:** A contextual precheck explains signals such as a first-time payee, active call, high amount, and urgency language.
 - **Scan before paying:** The laptop camera or a local QR image reads standard UPI payment links, checks the payee VPA against active demo AutoPay mandates, and requires explicit confirm-or-cancel. Sample flagged, normal, and AutoPay-linked QRs are synthetic fixtures; no real payment is sent.
 - **After a suspected loss:** A consent-first, multilingual flow accepts voice or typed descriptions in English, Hindi, Kannada, or Tamil.
-- **AI-assisted triage (live mode):** A Groq model interprets the report, classifies incident type and severity, and selects from backend-controlled tools. Structured outputs are used for classification and precheck results.
+- **AI-assisted triage (live mode):** Google Gemini interprets the report, classifies incident type and severity, and selects from backend-controlled tools. Gemini is the default provider; Groq remains optional. Structured outputs are validated by the backend.
 - **Daily cyber-scam briefing:** In live mode, SerpApi fetches recent Indian cyber/UPI headlines and Sarvam prepares a two-sentence alert with audio in English, Hindi, Kannada, or Tamil. Mock mode uses clearly labelled sample headlines and browser speech.
 - **Evidence stays reviewable:** Transaction details come from the configured data source, not model-generated guesses. Users can hear the UTR read aloud, choose another transaction, and confirm the displayed details.
 - **Merchant scenario:** A Soundbox demo simulates incoming payments and double-debit reporting.
 
-**Mock mode does not call Groq, SerpApi, or Sarvam.** It uses deterministic local fixtures so the UI can be demonstrated without credentials or a running API. The emergency response, headlines, and action timeline shown in mock mode are scripted.
+**Mock mode does not call Gemini, Groq, SerpApi, or Sarvam.** It uses deterministic local fixtures so the UI can be demonstrated without credentials or a running API. The emergency response, headlines, and action timeline shown in mock mode are scripted.
 
 ## Run the demo locally
 
-The quickest option is the frontend's default mock mode; **no Groq key or backend is needed**.
+The quickest option is the frontend's default mock mode; **no model API key or backend is needed**.
 
 In Windows CMD:
 
@@ -45,7 +45,7 @@ npm run dev -- --port 3001
 
 Open <http://localhost:3001>. Confirm `VITE_USE_MOCK=true` in `frontend/.env` for the scripted demo. Restart Vite after changing `.env`.
 
-## Run with the live Groq backend
+## Run with the live Gemini backend
 
 In a separate terminal, configure and start the backend:
 
@@ -56,10 +56,12 @@ if not exist .env copy .env.example .env
 notepad .env
 ```
 
-Set `GROQ_API_KEY` to your private Groq key and select a model available to your account, for example:
+The default provider is Google Gemini. Set your private Google AI Studio key and model in `backend/.env`:
 
 ```env
-GROQ_MODEL=openai/gpt-oss-20b
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your_private_key
+GEMINI_MODEL=gemini-3.8-flash
 ```
 
 For the live daily briefing, also set `SERPAPI_KEY` and `SARVAM_API_KEY` in `backend/.env`. To enable the server's daily cache refresh at **09:30 Asia/Kolkata**, set:
@@ -68,7 +70,7 @@ For the live daily briefing, also set `SERPAPI_KEY` and `SARVAM_API_KEY` in `bac
 DAILY_SCAM_BRIEFING_ENABLED=true
 ```
 
-The scheduler runs inside FastAPI and expects one backend worker. The dashboard's **Get Daily Scam Briefing** button works on demand when live mode and both provider keys are configured. Never put provider keys in the frontend or commit/share `.env`.
+The scheduler runs inside FastAPI and expects one backend worker. The dashboard's **Get Daily Scam Briefing** button works on demand when live mode and both provider keys are configured. Never put provider keys in the frontend or commit/share `.env`. Groq remains optional: set `LLM_PROVIDER=groq` and provide `GROQ_API_KEY` if you want to use it instead.
 
 Start FastAPI:
 
@@ -99,7 +101,7 @@ To run the backend evaluation from `backend/`:
 python tests\eval_agent.py
 ```
 
-Without a Groq key, live-model metrics are skipped while the four mock end-to-end scenarios still run.
+Without the selected provider's key, live-model metrics are skipped while the four mock end-to-end scenarios still run.
 
 ## Safety and privacy notes
 
@@ -107,6 +109,7 @@ Without a Groq key, live-model metrics are skipped while the four mock end-to-en
 - QR decoding happens in the browser while the scan screen is open; video frames are not uploaded or saved.
 - Demo transactions and PSP/UDIR/I4C integrations are synthetic or mocked. A generated report is a draft for review, not a submitted complaint.
 - In live mode, the backend validates and limits agent actions. Any production integration would require authorized financial partners, user consent, security review, and operational approval.
+- Google AI Studio's free Gemini tier has model/rate limits and may use submitted content to improve Google products. Keep this prototype synthetic; review Google's current [pricing and data terms](https://ai.google.dev/gemini-api/docs/pricing) before sending any personal or financial data.
 - Cross-user shared-fraud intelligence is not connected. Daily briefing headlines come from news search snippets and may be incomplete; source links are shown for review and alerts are not official advisories.
 - The TTCF figures shown in the app are prototype/demo metrics, not validated real-world performance claims.
 
@@ -114,7 +117,7 @@ Without a Groq key, live-model metrics are skipped while the four mock end-to-en
 
 ```text
 frontend/             React + Vite user interface and local mock mode
-backend/              FastAPI API, Groq agent, SQLite, and mock adapters
+backend/              FastAPI API, Gemini/Groq agent, SQLite, and mock adapters
 docs/screenshots/      README demo screenshots
 docs/api-contract.md   API schemas and integration notes
 ```
@@ -126,7 +129,7 @@ docs/api-contract.md   API schemas and integration notes
 | `POST /api/precheck` | Explainable pre-payment warning |
 | `POST /api/daily-briefing` | Fetch recent headlines and generate a localized Sarvam voice alert |
 | `GET /api/daily-briefing?lang=en-IN` | Read the latest scheduled/cached alert for a language |
-| `POST /api/agent/message` | Live Groq triage and tool orchestration |
+| `POST /api/agent/message` | Live Gemini (or optional Groq) triage and tool orchestration |
 | `POST /api/actions/freeze` and `/api/actions/revoke-mandates` | Simulated containment actions |
 | `POST /api/dossier/{session_id}` | Create a review-only incident dossier |
 | `POST /api/dossier/{session_id}/select-transaction` | Rebuild draft for a selected UTR |

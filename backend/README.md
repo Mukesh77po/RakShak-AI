@@ -1,6 +1,6 @@
 # RakShak AI backend — Phase 3B
 
-FastAPI API with a Groq tool-calling first-responder, mock risk precheck, and generated review-only dossier. PSP and UDIR/I4C behavior is **MOCK only**; this prototype does not freeze a real account or submit a real complaint.
+FastAPI API with a Google Gemini tool-calling first-responder, mock risk precheck, and generated review-only dossier. Gemini is the default provider; Groq remains optional. PSP and UDIR/I4C behavior is **MOCK only**; this prototype does not freeze a real account or submit a real complaint.
 
 ## Setup and run
 
@@ -11,13 +11,17 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set your Groq Console key as `GROQ_API_KEY` and optionally override `GROQ_MODEL` in `.env`. The default is `openai/gpt-oss-20b`, which supports tool use on Groq's developer plan. Model access and pricing can change; check Groq Console if a request returns an authorization or model error. `TRANSCRIPT_RETENTION_MINUTES` defaults to `1440`; the process purges idle in-memory transcripts every 24 hours. Start the API:
+The default live provider is Google Gemini through its OpenAI-compatible API. Set your Google AI Studio key in `GEMINI_API_KEY`; the default model is `gemini-3.8-flash`. To use Groq instead, set `LLM_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL`. Never put API keys in the frontend or commit `.env`.
+
+The Gemini Developer API free tier has quotas and only some models are free. Google may use free-tier prompts and responses to improve its products; use synthetic demo data, not real customer or payment information. See Google's [current pricing and data terms](https://ai.google.dev/gemini-api/docs/pricing).
+
+`TRANSCRIPT_RETENTION_MINUTES` defaults to `1440`; the process purges idle in-memory transcripts every 24 hours. Start the API:
 
 ```powershell
 python -m uvicorn main:app --reload --port 8000
 ```
 
-Open `http://localhost:8000/docs` to try the API. Without `GROQ_API_KEY`, other mock endpoints work, but live LLM endpoints such as `/api/agent/message` and `/api/precheck` return `503`.
+Open `http://localhost:8000/docs` to try the API. Without the selected provider key, live LLM endpoints such as `/api/agent/message` and `/api/precheck` return `503`; the frontend mock mode remains available.
 
 ## Daily scam briefing (SerpApi + Sarvam)
 
@@ -30,21 +34,23 @@ The dashboard briefing uses `SERPAPI_KEY` to fetch Google News results from the 
 
 No alert is fabricated if the news search returns no usable headlines or either provider is unavailable. The sources are news snippets, not verified government advisories; users can inspect source links in the UI. No push-notification service is connected.
 
-### Check Groq key/model access
+### Check Gemini configuration
 
-If a live endpoint returns `502`, update an existing `.env` as well as `.env.example`:
+Add the Gemini settings to the actual `backend/.env` file (editing `.env.example` does not configure a running server):
 
 ```env
-GROQ_MODEL=openai/gpt-oss-20b
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your_private_key
+GEMINI_MODEL=gemini-3.8-flash
 ```
 
-Then restart Uvicorn. This model supports Groq tool use and is available on the developer plan; Groq account limits/pricing still apply. To check whether the key can list the selected model without printing the key, run from `backend/`:
+Restart Uvicorn after editing `.env`. To verify the key is loaded without printing it, run from `backend/`:
 
 ```powershell
-python -c "import os; from dotenv import load_dotenv; load_dotenv('.env'); from groq import Groq; model=os.getenv('GROQ_MODEL','openai/gpt-oss-20b'); ids=[item.id for item in Groq(api_key=os.getenv('GROQ_API_KEY')).models.list().data]; print('selected model available:', model in ids)"
+python -c "import os; from dotenv import load_dotenv; load_dotenv('.env', override=True); print('Gemini key loaded:', bool(os.getenv('GEMINI_API_KEY'))); print('provider:', os.getenv('LLM_PROVIDER','gemini')); print('model:', os.getenv('GEMINI_MODEL','gemini-3.8-flash'))"
 ```
 
-The backend does not implement `/v1/models`; IDE probes to `http://localhost:8000/v1/models` may return 404 and are separate from Groq's outbound API calls.
+The backend does not implement `/v1/models`; IDE probes to `http://localhost:8000/v1/models` may return 404 and are separate from outbound Gemini/Groq API calls.
 
 ## Tests and live eval
 
@@ -54,13 +60,13 @@ From the repository root:
 python -m pytest
 ```
 
-From `backend/`, run the live Groq evaluation:
+From `backend/`, run the live evaluation for the selected provider:
 
 ```powershell
 python tests/eval_agent.py
 ```
 
-The eval prints JSON with `classification_accuracy`, `tool_order_correctness`, `mean_latency_ms`, per-scenario TTCF under 90 seconds, PDF/JSON validity, and per-utterance results. It covers 12 live utterances (3 each in Hindi, Kannada, Tamil, and English; 3 per fraud type). PSP, UDIR, and I4C remain mocked. It also runs a four-scenario scripted end-to-end mock test offline. Without `GROQ_API_KEY`, only the live LLM accuracy/latency section is skipped; the mock TTCF/PDF/JSON results still run.
+The eval prints JSON with `classification_accuracy`, `tool_order_correctness`, `mean_latency_ms`, per-scenario TTCF under 90 seconds, PDF/JSON validity, and per-utterance results. It covers 12 live utterances (3 each in Hindi, Kannada, Tamil, and English; 3 per fraud type). PSP, UDIR, and I4C remain mocked. It also runs a four-scenario scripted end-to-end mock test offline. If the selected provider key is missing, live metrics are skipped while the mock scenarios still run.
 
 ## Sample dossier output (illustrative only)
 
@@ -109,10 +115,10 @@ The actual narrative is generated by the LLM; numeric VPA/account identifiers ar
 
 ## Agent and privacy notes
 
-- Prompt text is in `agent_prompts.py`; tools and the confidence gate are in `agent.py`. `llm_client.py` adapts Groq tool calls to the agent's internal tool-loop format, uses best-effort JSON-schema output for the GPT-OSS 20B subcalls, and disables parallel calls so actions stay serial.
+- Prompt text is in `agent_prompts.py`; tools and the confidence gate are in `agent.py`. `llm_client.py` adapts Gemini's OpenAI-compatible function calls (or optional Groq calls) to the agent's internal tool-loop format; structured outputs are validated locally.
 - `dossier.py` creates the illustrative UDIR/cybercrime JSON and ReportLab PDF. `risk.py` combines rule-based payment signals with LLM urgency-language scoring; `risk_mock.py` is a synthetic blacklist.
 - `/api/precheck` accepts optional additive `lang` and `urgency_text` fields. Member A should send these when available; original request fields remain valid.
 - Dossier details are not considered confirmed until the user confirms the current UTR through `/api/dossier/{session_id}/confirm`. Selecting a different fetched transaction through `/select-transaction` rebuilds the mock draft and invalidates earlier confirmation. TTCF ends on confirmation of the current draft.
 - Session conversation history is bounded and kept in process memory only. Raw audio is never accepted or persisted; SQLite stores redacted dispute/action metadata and hashed session IDs, not transcripts. Idle transcripts are purged; dossier and TTCF metadata remain.
-- The `classify_fraud` tool uses a constrained Groq call. Freeze/revoke only run above the confidence threshold and only for the active session; containment, transaction lookup, and dossier tools are order-gated.
+- The `classify_fraud` tool uses a structured provider call. Freeze/revoke only run above the confidence threshold and only for the active session; containment, transaction lookup, and dossier tools are order-gated.
 - PDF footer text is `Prototype - simulated filing`; `/api/sessions/{id}/mark-legit` feeds the demo false-positive metric.

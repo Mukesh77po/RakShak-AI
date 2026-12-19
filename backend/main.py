@@ -1,4 +1,4 @@
-"""RakShak AI Phase 3B API with a live Groq agent and clearly marked mocks."""
+"""RakShak AI API with a Gemini-first agent and clearly marked mocks."""
 
 import asyncio
 import os
@@ -104,6 +104,7 @@ def create_app(
             "http://localhost:5173",
             "http://127.0.0.1:5173",
         ],
+        allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -215,7 +216,10 @@ def create_app(
         except AgentConfigurationError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
         except Exception as error:
-            raise HTTPException(status_code=502, detail=provider_error_summary(error)) from error
+            raise HTTPException(
+                status_code=502,
+                detail=provider_error_summary(error, agent_service.provider_name.title()),
+            ) from error
 
     @app.get("/api/daily-briefing", response_model=LatestDailyBriefingResponse)
     def latest_daily_briefing(lang: str = Query(default="en-IN", pattern="^(en-IN|hi-IN|kn-IN|ta-IN)$")):

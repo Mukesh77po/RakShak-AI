@@ -1,4 +1,4 @@
-"""Live 12-utterance agent evaluation; requires GROQ_API_KEY in backend/.env."""
+"""Live 12-utterance agent evaluation; requires the selected provider key."""
 
 import json
 import os
@@ -227,12 +227,14 @@ def order_is_correct(tool_calls):
 
 def main():
     mock_e2e = run_mock_end_to_end()
-    if not os.getenv("GROQ_API_KEY"):
+    provider = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
+    key_name = "GROQ_API_KEY" if provider == "groq" else "GEMINI_API_KEY"
+    if not os.getenv(key_name):
         print(
             json.dumps(
                 {
                     "status": "skipped",
-                    "reason": "GROQ_API_KEY is not configured",
+                    "reason": f"{key_name} is not configured",
                     "mock_e2e": mock_e2e,
                     "cases_total": len(CASES),
                     "cases_completed": 0,

@@ -1,5 +1,6 @@
 import io
 import json
+import sys
 import time
 from types import SimpleNamespace
 
@@ -400,8 +401,10 @@ def test_agent_rejects_utr_not_given_by_user(tmp_path):
     assert client.app.state.agent_service._get_session("utr-test").transaction is None
 
 
-def test_agent_requires_groq_key_when_not_injected(tmp_path, monkeypatch):
+def test_agent_requires_selected_provider_key_when_not_injected(tmp_path, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
     app = create_app(tmp_path / "no-key.sqlite3")
     with TestClient(app) as client:
         response = client.post(
@@ -409,6 +412,32 @@ def test_agent_requires_groq_key_when_not_injected(tmp_path, monkeypatch):
             json={"session_id": "missing-key", "text": "hello", "lang": "en"},
         )
     assert response.status_code == 503
+    assert "GEMINI_API_KEY" in response.json()["detail"]
+
+
+def test_agent_builds_gemini_client_from_server_key_and_uses_google_endpoint(tmp_path, monkeypatch):
+    from main import create_app
+
+    captured = {}
+
+    class FakeOpenAIClient:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=lambda **_: None))
+
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "server-only-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-test-model")
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=FakeOpenAIClient))
+
+    app = create_app(tmp_path / "gemini-provider.sqlite3")
+    service = app.state.agent_service
+    client = service._get_client()
+
+    assert client.__class__.__name__ == "GeminiLLMClient"
+    assert service.model_name == "gemini-test-model"
+    assert captured["base_url"] == "https://generativelanguage.googleapis.com/v1beta/openai/"
+    assert captured["api_key"] == "server-only-test-key"
 
 
 def test_conversation_history_is_scoped_per_session(tmp_path):

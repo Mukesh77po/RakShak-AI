@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 
-from llm_client import GroqLLMClient, provider_error_summary
+from llm_client import GeminiLLMClient, GroqLLMClient, provider_error_summary
 
 
 class FakeGroqClient:
@@ -129,8 +129,49 @@ def test_groq_error_diagnostic_shows_status_without_exposing_secret():
     error.status_code = 403
     error.body = {"error": {"code": "model_access_denied", "message": "secret gsk_do_not_show"}}
     summary = provider_error_summary(error)
-    assert summary == "Groq request failed (HTTP 403, code=model_access_denied)"
+    assert summary == "AI request failed (HTTP 403, code=model_access_denied)"
     assert "gsk_" not in summary
+
+
+def test_gemini_adapter_uses_json_schema_and_google_compatible_token_field():
+    raw = FakeGroqClient(
+        fake_response(
+            text=json.dumps(
+                {
+                    "risk": "low",
+                    "reasons": [],
+                    "urgency_language": False,
+                    "warn_text": "Check the recipient before paying.",
+                }
+            )
+        )
+    )
+    response = GeminiLLMClient(raw).messages.create(
+        model="gemini-3.8-flash",
+        system="Return the schema in JSON.",
+        max_tokens=160,
+        messages=[{"role": "user", "content": "Assess this demo payment."}],
+        tools=[
+            {
+                "name": "precheck_result",
+                "description": "Return the structured risk result.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"risk": {"type": "string"}},
+                    "required": ["risk"],
+                    "additionalProperties": False,
+                },
+            }
+        ],
+        tool_choice={"type": "tool", "name": "precheck_result"},
+    )
+
+    assert raw.last_request["model"] == "gemini-3.8-flash"
+    assert raw.last_request["max_tokens"] == 160
+    assert "max_completion_tokens" not in raw.last_request
+    assert raw.last_request["response_format"]["type"] == "json_schema"
+    assert response.content[0].name == "precheck_result"
+    assert response.content[0].input["risk"] == "low"
 
 
 def test_groq_tool_generation_failure_retries_once_at_lower_temperature():
@@ -174,7 +215,24 @@ def test_groq_tool_error_summary_includes_safe_failure_reason():
             "failed_generation": {"reason": "Tool call arguments are not valid JSON"},
         }
     }
-    assert provider_error_summary(error) == (
+    assert provider_error_summary(error, "Groq") == (
         "Groq request failed (HTTP 400, code=tool_use_failed, "
         "reason=Tool call arguments are not valid JSON)"
     )
+
+
+def test_gemini_adapter_uses_openai_compatible_chat_shape_and_google_model_tokens():
+    raw = FakeGroqClient(fake_response(text="ready"))
+    client = GeminiLLMClient(raw)
+    response = client.messages.create(
+        model="gemini-3.8-flash",
+        system="system",
+        max_tokens=128,
+        messages=[{"role": "user", "content": "hello"}],
+    )
+
+    assert raw.last_request["model"] == "gemini-3.8-flash"
+    assert raw.last_request["max_tokens"] == 128
+    assert "max_completion_tokens" not in raw.last_request
+    assert raw.last_request["messages"][0] == {"role": "system", "content": "system"}
+    assert response.content[0].text == "ready"
