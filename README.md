@@ -24,7 +24,7 @@
 - **Scan before paying:** The laptop camera or a local QR image reads standard UPI payment links, checks the payee VPA against active demo AutoPay mandates, and requires explicit confirm-or-cancel. Sample flagged, normal, and AutoPay-linked QRs are synthetic fixtures; no real payment is sent.
 - **After a suspected loss:** A consent-first, multilingual flow accepts voice or typed descriptions in English, Hindi, Kannada, or Tamil.
 - **AI-assisted triage (live mode):** Google Gemini interprets the report, classifies incident type and severity, and selects from backend-controlled tools. Gemini is the default provider; Groq remains optional. Structured outputs are validated by the backend.
-- **Daily cyber-scam briefing:** In live mode, SerpApi fetches recent Indian cyber/UPI headlines and Sarvam prepares a two-sentence alert with audio in English, Hindi, Kannada, or Tamil. Mock mode uses clearly labelled sample headlines and browser speech.
+- **Daily cyber-scam briefing:** In live mode, SerpApi fetches dated Indian cyber/UPI headlines from the past 60 days, sorts newest-first, and Sarvam prepares a two-sentence alert with audio in English, Hindi, Kannada, or Tamil. Mock mode uses clearly labelled sample headlines and browser speech.
 - **Evidence stays reviewable:** Transaction details come from the configured data source, not model-generated guesses. Users can hear the UTR read aloud, choose another transaction, and confirm the displayed details.
 - **Merchant scenario:** A Soundbox demo simulates incoming payments and double-debit reporting.
 

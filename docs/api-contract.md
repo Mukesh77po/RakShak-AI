@@ -146,7 +146,7 @@ Response: `{ "risk": "high", "reasons": ["first_time_payee", "active_call", "amo
 
 ### `POST /api/daily-briefing`
 
-Fetches recent Google News results for India through SerpApi, summarizes them with Sarvam, and generates MP3 audio. This endpoint requires the backend-only `SERPAPI_KEY` and `SARVAM_API_KEY`; no provider key belongs in the frontend.
+Fetches India Google News results through SerpApi, filters out undated and older-than-60-day results, sorts the newest first, summarizes them with Sarvam, and generates MP3 audio. This endpoint requires the backend-only `SERPAPI_KEY` and `SARVAM_API_KEY`; no provider key belongs in the frontend.
 
 Request:
 

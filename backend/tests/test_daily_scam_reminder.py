@@ -50,7 +50,7 @@ def test_daily_briefing_fetches_news_localizes_text_and_generates_mp3():
                 "source": "Example News",
                 "date": "2 hours ago",
             },
-            {"title": "QR payment fraud", "snippet": "Use caution."},
+            {"title": "QR payment fraud", "snippet": "Use caution.", "date": "1 day ago"},
         ]
     )
     sarvam = FakeSarvam()
@@ -61,7 +61,7 @@ def test_daily_briefing_fetches_news_localizes_text_and_generates_mp3():
 
     assert serp.query["engine"] == "google_news"
     assert serp.query["gl"] == "in"
-    assert serp.query["tbs"] == "qdr:d"
+    assert serp.query["tbs"] == "qdr:m2"
     assert result["language"] == "hi-IN"
     assert result["alert_text"] == "पहला अलर्ट। दूसरा अलर्ट।"
     assert result["audio_base64"] == "c2FtcGxlLW1wMw=="
@@ -75,8 +75,30 @@ def test_daily_briefing_fetches_news_localizes_text_and_generates_mp3():
     assert sarvam.tts_request["output_audio_codec"] == "mp3"
 
 
+def test_daily_briefing_excludes_stale_or_undated_items_and_sorts_newest_first():
+    serp = FakeSerpApi(
+        [
+            {"title": "Old item", "snippet": "Stale.", "date": "3 months ago"},
+            {"title": "Missing date", "snippet": "Cannot verify age."},
+            {"title": "Recent item", "snippet": "Recent.", "date": "2 days ago"},
+            {"title": "Newest item", "snippet": "Newest.", "date": "2 hours ago"},
+        ]
+    )
+
+    result = generate_daily_voice_reminder(
+        "en-IN",
+        serp_client=serp,
+        sarvam_client=FakeSarvam("First recent report. Second recent report."),
+    )
+
+    assert [item["title"] for item in result["headlines"]] == [
+        "Newest item",
+        "Recent item",
+    ]
+
+
 def test_daily_briefing_does_not_fabricate_when_news_is_empty():
-    with pytest.raises(DailyBriefingUnavailable, match="No recent"):
+    with pytest.raises(DailyBriefingUnavailable, match="No dated"):
         generate_daily_voice_reminder(
             "en-IN",
             serp_client=FakeSerpApi([]),
