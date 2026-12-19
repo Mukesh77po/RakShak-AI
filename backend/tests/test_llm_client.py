@@ -61,11 +61,12 @@ def test_groq_adapter_translates_forced_tool_and_parses_arguments():
 
     assert raw.last_request["response_format"]["type"] == "json_schema"
     assert raw.last_request["response_format"]["json_schema"]["name"] == "classification_result"
-    assert raw.last_request["response_format"]["json_schema"]["strict"] is True
+    assert raw.last_request["response_format"]["json_schema"]["strict"] is False
     assert raw.last_request["max_completion_tokens"] == 200
     assert "tools" not in raw.last_request
     assert "tool_choice" not in raw.last_request
     assert raw.last_request["messages"][-1] == {"role": "user", "content": "I lost money"}
+    assert "parallel_tool_calls" not in raw.last_request
     assert response.content[0].type == "tool_use"
     assert response.content[0].input["confidence"] == 0.97
 
@@ -102,9 +103,17 @@ def test_groq_adapter_rebuilds_assistant_tool_history_and_results():
                 ],
             },
         ],
+        tools=[
+            {
+                "name": "freeze_transfers",
+                "description": "Freeze mock transfers.",
+                "input_schema": {"type": "object", "properties": {}},
+            }
+        ],
     )
 
     messages = raw.last_request["messages"]
+    assert raw.last_request["parallel_tool_calls"] is False
     assert messages[0] == {"role": "system", "content": "system"}
     assert messages[2]["tool_calls"][0]["id"] == "freeze-1"
     assert messages[2]["tool_calls"][0]["function"]["name"] == "freeze_transfers"

@@ -152,18 +152,22 @@ class _Messages:
             )
             if schema is None:
                 raise ValueError(f"No schema found for forced tool {forced_tool_name}")
-            # Groq's constrained JSON output is more reliable than forcing a
-            # function call for single-result classifier and precheck subcalls.
+            # GPT-OSS 20B supports best-effort JSON-schema mode, but not Groq's
+            # strict constrained-decoding mode. Keep this schema non-strict and
+            # validate every returned object with Pydantic at the call site.
             kwargs["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
                     "name": forced_tool_name,
-                    "strict": True,
+                    "strict": False,
                     "schema": schema,
                 },
             }
         elif converted_tools:
             kwargs["tools"] = converted_tools
+            # The configured default (GPT-OSS 20B) supports tool use but not
+            # parallel tool calls. The agent's safety sequence is serial anyway.
+            kwargs["parallel_tool_calls"] = False
         if tool_choice is not None and not forced_tool_name:
             kwargs["tool_choice"] = self._tool_choice(tool_choice)
 
