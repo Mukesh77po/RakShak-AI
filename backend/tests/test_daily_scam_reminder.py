@@ -67,7 +67,7 @@ def test_daily_briefing_fetches_news_localizes_text_and_generates_mp3():
     assert result["audio_base64"] == "c2FtcGxlLW1wMw=="
     assert result["audio_mime_type"] == "audio/mpeg"
     assert len(result["headlines"]) == 2
-    assert sarvam.chat_request["model"] == "sarvam-105b"
+    assert sarvam.chat_request["model"] == "sarvam-105b-conversations"
     assert "सरल हिंदी" in sarvam.chat_request["messages"][0]["content"]
     assert sarvam.tts_request["language_code"] == "hi-IN"
     assert sarvam.tts_request["speaker"] == "anand_hi_news"

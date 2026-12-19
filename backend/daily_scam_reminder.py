@@ -180,7 +180,10 @@ def _two_sentences(text: str) -> str:
 def _sarvam_text(sarvam_client: Any, user_lang: str, raw_news: str) -> str:
     try:
         response = sarvam_client.chat.completions(
-            model="sarvam-105b",
+            # This variant disables reasoning and is intended for voice/chat
+            # workloads. sarvam-105b may spend a short output budget on
+            # reasoning_content and return message.content=null.
+            model="sarvam-105b-conversations",
             messages=[
                 {"role": "system", "content": LANG_PROMPTS[user_lang]},
                 {"role": "user", "content": raw_news[:6000]},
