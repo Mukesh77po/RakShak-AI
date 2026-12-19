@@ -1,4 +1,4 @@
-// DEMO ONLY: all records and all PSP/NPCI/I4C actions here are simulated.
+// DEMO ONLY: records, news headlines, alerts, and all PSP/NPCI/I4C actions are local simulations.
 import { messages } from "../i18n.js";
 
 const wait = (ms = 240) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -150,4 +150,44 @@ export async function precheck({ payee_vpa, amount, on_call, urgency_text, lang 
     amount,
     on_call,
   };
+}
+
+const demoBriefings = {
+  "en-IN": "Scammers may pose as support staff and send payment links. Never enter your UPI PIN to receive money.",
+  "hi-IN": "ठग मदद के नाम पर भुगतान लिंक भेज सकते हैं। पैसे पाने के लिए कभी भी UPI PIN न डालें।",
+  "kn-IN": "ವಂಚಕರು ಸಹಾಯದ ಹೆಸರಿನಲ್ಲಿ ಪಾವತಿ ಲಿಂಕ್ ಕಳುಹಿಸಬಹುದು. ಹಣ ಸ್ವೀಕರಿಸಲು UPI PIN ನಮೂದಿಸಬೇಡಿ.",
+  "ta-IN": "உதவி செய்வதாகக் கூறி மோசடிக்காரர்கள் பண இணைப்பை அனுப்பலாம். பணம் பெற UPI PIN-ஐ உள்ளிடாதீர்கள்.",
+};
+
+export async function generateDailyBriefing(language = "en-IN") {
+  await wait(500);
+  return {
+    language,
+    alert_text: demoBriefings[language] || demoBriefings["en-IN"],
+    audio_base64: "",
+    audio_mime_type: "audio/mpeg",
+    headlines: [
+      {
+        title: "DEMO ONLY · Impersonation and payment-link scam",
+        snippet: "Synthetic example for the local demo; this is not a current news report.",
+        link: "",
+        source: "Mock fixture",
+        date: "Demo",
+      },
+      {
+        title: "DEMO ONLY · Fake QR / collect-request scam",
+        snippet: "Synthetic example for safety education; no live headlines were fetched.",
+        link: "",
+        source: "Mock fixture",
+        date: "Demo",
+      },
+    ],
+    generated_at: new Date().toISOString(),
+    source: "mock",
+  };
+}
+
+export async function getLatestDailyBriefing() {
+  await wait(100);
+  return { available: false, briefing: null };
 }

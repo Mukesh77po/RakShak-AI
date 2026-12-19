@@ -12,7 +12,7 @@ async function request(path, options = {}) {
   return response.json();
 }
 
-// Uses the provided API contract when VITE_USE_MOCK=false. No live integration is implied.
+// API mode calls the local FastAPI server; provider-backed features run only when configured there.
 export const apiMode = useMock ? "mock" : "api";
 export const getUser = () => useMock ? mock.getUser() : request("/api/user/me");
 export const getTransactions = (limit = 5) => useMock
@@ -44,3 +44,9 @@ export const confirmDossier = (sessionId, utr) => useMock
 export const precheck = (body) => useMock
   ? mock.precheck(body)
   : request("/api/precheck", { method: "POST", body: JSON.stringify(body) });
+export const generateDailyBriefing = (lang) => useMock
+  ? mock.generateDailyBriefing(lang)
+  : request("/api/daily-briefing", { method: "POST", body: JSON.stringify({ lang }) });
+export const getLatestDailyBriefing = (lang) => useMock
+  ? mock.getLatestDailyBriefing(lang)
+  : request(`/api/daily-briefing?lang=${encodeURIComponent(lang)}`);

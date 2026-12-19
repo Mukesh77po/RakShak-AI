@@ -54,6 +54,33 @@ class AgentMessageResponse(BaseModel):
     state: Literal["listening", "triaging", "containing", "filing", "done"]
 
 
+class DailyBriefingRequest(BaseModel):
+    lang: Literal["en-IN", "hi-IN", "kn-IN", "ta-IN"] = "hi-IN"
+
+
+class DailyScamHeadline(BaseModel):
+    title: str
+    snippet: str
+    link: str
+    source: str
+    date: str
+
+
+class DailyBriefingResponse(BaseModel):
+    language: Literal["en-IN", "hi-IN", "kn-IN", "ta-IN"]
+    alert_text: str
+    audio_base64: str
+    audio_mime_type: Literal["audio/mpeg"]
+    headlines: list[DailyScamHeadline]
+    generated_at: str
+    source: Literal["serpapi_google_news"]
+
+
+class LatestDailyBriefingResponse(BaseModel):
+    available: bool
+    briefing: DailyBriefingResponse | None = None
+
+
 class SessionRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 

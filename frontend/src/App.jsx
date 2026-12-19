@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Bell, Check, ChevronDown,
   Clock3, Database, FileText, Headphones, Home as HomeIcon, LockKeyhole,
-  Mic, Plus, RotateCcw, ScanLine, Send, Shield, ShieldAlert, ShieldCheck, Smartphone, Sparkles,
+  Mic, Newspaper, Plus, RotateCcw, ScanLine, Send, Shield, ShieldAlert, ShieldCheck, Smartphone, Sparkles,
   Store, UserRound, Wallet, WifiOff, X,
 } from "lucide-react";
 import { useLanguage } from "./context/LanguageContext.jsx";
@@ -73,6 +73,13 @@ function HomeScreen({
           <QuickAction icon={<Store />} label={t.soundboxTitle} tone="sky" onClick={onSoundbox} />
         </div>
       </section>
+      <button className="emergency-button" onClick={onEmergency}>
+        <span className="emergency-icon"><ShieldAlert size={21} /></span>
+        <span className="emergency-copy"><strong>{t.emergency}</strong><small>{t.emergencyHint}</small></span>
+        <ArrowRight className="emergency-arrow" size={19} />
+        <span className="button-pulse" />
+      </button>
+      <DailyScamBriefing />
       <section className="transactions-section">
         <div className="section-heading"><h2>{t.recent}</h2><button className="text-button">{t.seeAll}</button></div>
         {loading ? <TransactionSkeleton /> : <div className="transaction-list">
@@ -84,12 +91,6 @@ function HomeScreen({
         <div className="metric-copy"><strong>{t.metrics}</strong><span>{loading ? t.loading : `${t.containment}: ${Math.round((metrics?.containment_rate || 0) * 100)}%`}</span></div>
         <div className="metric-number">{metrics?.median_ttcf_sec ?? "—"}<small>{t.median}</small></div>
       </section>
-      <button className="emergency-button" onClick={onEmergency}>
-        <span className="emergency-icon"><ShieldAlert size={21} /></span>
-        <span className="emergency-copy"><strong>{t.emergency}</strong><small>{t.emergencyHint}</small></span>
-        <ArrowRight className="emergency-arrow" size={19} />
-        <span className="button-pulse" />
-      </button>
       <nav className="bottom-nav" aria-label={t.navigation}>
         <button className="nav-item nav-active"><HomeIcon size={18} /><span>{t.home}</span></button>
         <button className="nav-item"><ScanLine size={18} /><span>{t.scan}</span></button>
@@ -106,6 +107,170 @@ function TransactionSkeleton() {
 
 function QuickAction({ icon, label, tone, onClick = () => {} }) {
   return <button className="quick-action" onClick={onClick}><span className={`quick-icon ${tone}`}>{icon}</span><span>{label}</span></button>;
+}
+
+const briefingLanguages = languages.map((item) => ({
+  code: item.speech,
+  label: item.native,
+}));
+
+function DailyScamBriefing() {
+  const { lang, t } = useLanguage();
+  const selectedLocale = languages.find((item) => item.code === lang)?.speech || "en-IN";
+  const [briefingLang, setBriefingLang] = useState(selectedLocale);
+  const [briefing, setBriefing] = useState(null);
+  const [audioUrl, setAudioUrl] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [autoplay, setAutoplay] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const audioRef = useRef(null);
+
+  useEffect(() => {
+    setBriefingLang(selectedLocale);
+  }, [selectedLocale]);
+
+  useEffect(() => {
+    if (api.apiMode !== "api") {
+      setBriefing(null);
+      setAudioUrl("");
+      return undefined;
+    }
+    let active = true;
+    api.getLatestDailyBriefing(briefingLang)
+      .then((result) => {
+        if (!active) return;
+        const latest = result?.available ? result.briefing : null;
+        setBriefing(latest);
+        setAudioUrl(latest?.audio_base64
+          ? `data:${latest.audio_mime_type || "audio/mpeg"};base64,${latest.audio_base64}`
+          : "");
+      })
+      .catch(() => {
+        if (active) {
+          setBriefing(null);
+          setAudioUrl("");
+        }
+      });
+    return () => { active = false; };
+  }, [briefingLang]);
+
+  useEffect(() => {
+    if (!audioUrl || !autoplay || !audioRef.current) return;
+    setAutoplayBlocked(false);
+    audioRef.current.play().catch(() => setAutoplayBlocked(true));
+    setAutoplay(false);
+  }, [audioUrl, autoplay]);
+
+  const stopPlayback = () => {
+    audioRef.current?.pause();
+    window.speechSynthesis?.cancel();
+  };
+
+  const chooseLanguage = (locale) => {
+    stopPlayback();
+    setBriefingLang(locale);
+    setBriefing(null);
+    setAudioUrl("");
+    setError("");
+    setAutoplayBlocked(false);
+  };
+
+  const generate = async () => {
+    setLoading(true);
+    setError("");
+    setAutoplayBlocked(false);
+    stopPlayback();
+    try {
+      const result = await api.generateDailyBriefing(briefingLang);
+      setBriefing(result);
+      const nextAudioUrl = result?.audio_base64
+        ? `data:${result.audio_mime_type || "audio/mpeg"};base64,${result.audio_base64}`
+        : "";
+      setAudioUrl(nextAudioUrl);
+      if (nextAudioUrl) {
+        setAutoplay(true);
+      } else if (
+        result?.source === "mock"
+        && result?.alert_text
+        && window.speechSynthesis
+        && typeof window.SpeechSynthesisUtterance === "function"
+      ) {
+        const selected = briefingLanguages.find((item) => item.code === briefingLang);
+        const utterance = new SpeechSynthesisUtterance(result.alert_text);
+        utterance.lang = selected?.code || "en-IN";
+        window.speechSynthesis.speak(utterance);
+      }
+    } catch {
+      setError(t.dailyBriefingError);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <section className="daily-briefing-card" aria-labelledby="daily-briefing-title">
+      <div className="daily-briefing-heading">
+        <span className="daily-briefing-icon"><Newspaper size={17} /></span>
+        <div>
+          <h2 id="daily-briefing-title">{t.dailyBriefingTitle}</h2>
+          <p>{t.dailyBriefingIntro}</p>
+        </div>
+        <span className={`briefing-mode briefing-mode-${api.apiMode}`}>
+          {api.apiMode === "mock" ? "MOCK" : "LIVE"}
+        </span>
+      </div>
+      <div className="briefing-language-toggle" role="group" aria-label={t.language}>
+        {briefingLanguages.map((item) => (
+          <button
+            key={item.code}
+            type="button"
+            aria-pressed={briefingLang === item.code}
+            className={briefingLang === item.code ? "briefing-language-active" : ""}
+            onClick={() => chooseLanguage(item.code)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <button className="briefing-generate-button" type="button" onClick={generate} disabled={loading}>
+        {loading ? <span className="button-spinner" /> : <AudioLines size={15} />}
+        {loading
+          ? t.generatingDailyBriefing
+          : api.apiMode === "mock" ? t.simulateDailyBriefing : t.generateDailyBriefing}
+      </button>
+      {error && <p className="briefing-error" role="alert">{error}</p>}
+      {briefing && (
+        <div className="briefing-result" aria-live="polite">
+          <div className="briefing-alert-text">{briefing.alert_text}</div>
+          {briefing.source === "mock" && <span className="briefing-voice-note">{t.dailyBriefingPlayingMock}</span>}
+          {audioUrl && (
+            <div className="briefing-audio">
+              <audio ref={audioRef} controls preload="none" src={audioUrl}>
+                {t.dailyBriefingAudioHelp}
+              </audio>
+              {autoplayBlocked && <small>{t.dailyBriefingAudioHelp}</small>}
+            </div>
+          )}
+          <h3>{t.dailyBriefingHeadlines}</h3>
+          <ul className="briefing-headlines">
+            {briefing.headlines?.map((headline, index) => (
+              <li key={`${headline.title}-${index}`}>
+                {headline.link
+                  ? <a href={headline.link} target="_blank" rel="noreferrer">{headline.title}</a>
+                  : <strong>{headline.title}</strong>}
+                {headline.snippet && <p>{headline.snippet}</p>}
+                {(headline.source || headline.date) && (
+                  <small>{[headline.source, headline.date].filter(Boolean).join(" · ")}</small>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="briefing-disclaimer">{t.dailyBriefingDisclaimer}</p>
+    </section>
+  );
 }
 
 function TransactionRow({ transaction, index }) {

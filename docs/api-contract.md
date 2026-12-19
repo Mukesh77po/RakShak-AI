@@ -141,6 +141,22 @@ Example:
 
 Response: `{ "risk": "high", "reasons": ["first_time_payee", "active_call", "amount_above_average", "urgency_language"], "warn_text": "कॉल पर जल्दी में भुगतान न करें—पहले प्राप्तकर्ता की पुष्टि करें।", "lang": "hi" }`
 
+### `POST /api/daily-briefing`
+
+Fetches recent Google News results for India through SerpApi, summarizes them with Sarvam, and generates MP3 audio. This endpoint requires the backend-only `SERPAPI_KEY` and `SARVAM_API_KEY`; no provider key belongs in the frontend.
+
+Request:
+
+```json
+{ "lang": "kn-IN" }
+```
+
+Supported values are `en-IN`, `hi-IN`, `kn-IN`, and `ta-IN`. The response includes `alert_text`, `audio_base64`, `audio_mime_type`, up to four source `headlines`, `generated_at`, and a provider `source` marker. If no recent headlines are found or a provider is unavailable, the endpoint returns an error instead of inventing a briefing.
+
+### `GET /api/daily-briefing?lang=en-IN`
+
+Returns `{ "available": true, "briefing": { ... } }` when a scheduled or on-demand briefing has been cached for that language; otherwise returns `{ "available": false, "briefing": null }`. Set `DAILY_SCAM_BRIEFING_ENABLED=true` to enable the single-worker 09:30 Asia/Kolkata refresh.
+
 ### `POST /api/sessions/{session_id}/mark-legit`
 
 Simulates the user later confirming that a previously frozen payment was legitimate. A freeze event must exist for the session.

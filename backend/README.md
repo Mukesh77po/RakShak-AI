@@ -19,6 +19,17 @@ python -m uvicorn main:app --reload --port 8000
 
 Open `http://localhost:8000/docs` to try the API. Without `GROQ_API_KEY`, other mock endpoints work, but live LLM endpoints such as `/api/agent/message` and `/api/precheck` return `503`.
 
+## Daily scam briefing (SerpApi + Sarvam)
+
+The dashboard briefing uses `SERPAPI_KEY` to fetch Google News results from the past day and `SARVAM_API_KEY` to produce a localized two-sentence alert and MP3 voice output. Add both keys to `backend/.env`; keep them backend-only. The frontend language buttons map to `en-IN`, `hi-IN`, `kn-IN`, and `ta-IN`.
+
+- `POST /api/daily-briefing` generates a fresh briefing for the requested language.
+- `GET /api/daily-briefing?lang=kn-IN` returns the latest cached briefing, if available.
+- The dashboard button generates on demand. The default mock frontend uses synthetic, explicitly labelled sample headlines and browser voice instead.
+- Set `DAILY_SCAM_BRIEFING_ENABLED=true` to run the backend's daily cache refresh at **09:30 Asia/Kolkata**. The FastAPI process must remain running; this in-process scheduler is intended for a single worker. For multi-worker/production deployments, use one external scheduler instance.
+
+No alert is fabricated if the news search returns no usable headlines or either provider is unavailable. The sources are news snippets, not verified government advisories; users can inspect source links in the UI. No push-notification service is connected.
+
 ### Check Groq key/model access
 
 If a live endpoint returns `502`, update an existing `.env` as well as `.env.example`:

@@ -14,14 +14,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from agent import AgentConfigurationError, AgentProviderError, AgentService
 from database import Database
 from dossier import DossierDetailsMismatch, DossierNotReady, TransactionNotFound
+from daily_scam_reminder import (
+    DailyBriefingConfigurationError,
+    DailyBriefingService,
+    DailyBriefingUnavailable,
+    daily_briefing_schedule,
+)
 from llm_client import provider_error_summary
 from models import (
     AgentMessageRequest,
     AgentMessageResponse,
+    DailyBriefingRequest,
+    DailyBriefingResponse,
     DossierResponse,
     DossierConfirmResponse,
     DossierTransactionRequest,
     FreezeResponse,
+    LatestDailyBriefingResponse,
     MarkLegitResponse,
     MetricsResponse,
     PrecheckRequest,
@@ -38,6 +47,7 @@ def create_app(
     db_path: str | Path | None = None,
     llm_client=None,
     model_name: str | None = None,
+    daily_briefing_service: DailyBriefingService | None = None,
 ) -> FastAPI:
     database = Database(db_path)
     files_dir = (
@@ -51,18 +61,30 @@ def create_app(
         model_name=model_name,
         files_dir=files_dir,
     )
+    briefing_service = daily_briefing_service or DailyBriefingService(
+        files_dir / "daily_scam_briefings.json"
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         database.initialize(seed=True)
         retention_minutes = max(1, int(os.getenv("TRANSCRIPT_RETENTION_MINUTES", "1440")))
         purge_task = asyncio.create_task(purge_transcripts_nightly(agent_service, retention_minutes))
+        briefing_task = None
+        if os.getenv("DAILY_SCAM_BRIEFING_ENABLED", "false").strip().lower() == "true":
+            briefing_task = asyncio.create_task(
+                daily_briefing_schedule(briefing_service, lambda: database.get_user()["lang"])
+            )
         try:
             yield
         finally:
             purge_task.cancel()
             with suppress(asyncio.CancelledError):
                 await purge_task
+            if briefing_task:
+                briefing_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await briefing_task
 
     app = FastAPI(
         title="RakShak AI API",
@@ -72,6 +94,7 @@ def create_app(
     )
     app.state.database = database
     app.state.agent_service = agent_service
+    app.state.daily_briefing_service = briefing_service
     app.state.generated_files = files_dir
     app.add_middleware(
         CORSMiddleware,
@@ -193,6 +216,25 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(error)) from error
         except Exception as error:
             raise HTTPException(status_code=502, detail=provider_error_summary(error)) from error
+
+    @app.get("/api/daily-briefing", response_model=LatestDailyBriefingResponse)
+    def latest_daily_briefing(lang: str = Query(default="en-IN", pattern="^(en-IN|hi-IN|kn-IN|ta-IN)$")):
+        briefing = briefing_service.latest(lang)
+        return {"available": briefing is not None, "briefing": briefing}
+
+    @app.post("/api/daily-briefing", response_model=DailyBriefingResponse)
+    def generate_daily_briefing(body: DailyBriefingRequest):
+        try:
+            return briefing_service.generate(body.lang)
+        except DailyBriefingConfigurationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except DailyBriefingUnavailable as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except Exception as error:
+            # Avoid forwarding provider response bodies or credentials to the client.
+            raise HTTPException(
+                status_code=502, detail="Daily scam briefing is temporarily unavailable"
+            ) from error
 
     @app.post("/api/sessions/{session_id}/mark-legit", response_model=MarkLegitResponse)
     def mark_session_legit(session_id: str):

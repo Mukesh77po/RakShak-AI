@@ -243,7 +243,10 @@ def test_precheck_combines_rules_llm_and_localized_warning(tmp_path):
             "risk": "medium",
             "reasons": ["urgency_language"],
             "urgency_language": True,
-            "warn_text": "कॉल पर जल्दी में भुगतान न करें—पहले प्राप्तकर्ता की पुष्टि करें।",
+            "warn_text": (
+                "कॉल पर जल्दी में भुगतान न करें—पहले प्राप्तकर्ता की पुष्टि करें। "
+                "फिर अलग से पुष्टि करें।"
+            ),
         },
     )
     app = create_app(tmp_path / "risk.sqlite3", llm_client=fake)
@@ -262,6 +265,15 @@ def test_precheck_combines_rules_llm_and_localized_warning(tmp_path):
             "/api/precheck",
             json={"payee_vpa": "collect-fast@okscam", "amount": 100, "on_call": False},
         )
+        first_time_on_call = client.post(
+            "/api/precheck",
+            json={
+                "payee_vpa": "call-new@okbank",
+                "amount": 100,
+                "on_call": True,
+                "lang": "en",
+            },
+        )
 
     assert response.status_code == 200
     result = response.json()
@@ -269,11 +281,16 @@ def test_precheck_combines_rules_llm_and_localized_warning(tmp_path):
     assert result["lang"] == "hi"
     assert "urgency_language" in result["reasons"]
     assert "first_time_payee" in result["reasons"]
+    assert "फिर अलग से पुष्टि करें" not in result["warn_text"]
     assert "jaldi" not in result["warn_text"]
     assert blacklisted.status_code == 200
     assert blacklisted.json()["risk"] == "high"
     assert "mock_blacklist_match" in blacklisted.json()["reasons"]
     assert blacklisted.json()["lang"] == "hi"  # omitted lang falls back to the seeded profile.
+    assert first_time_on_call.status_code == 200
+    assert first_time_on_call.json()["risk"] == "high"
+    assert "first_time_payee" in first_time_on_call.json()["reasons"]
+    assert "active_call" in first_time_on_call.json()["reasons"]
 
 
 def test_transcript_purge_keeps_redacted_session_metrics(tmp_path):

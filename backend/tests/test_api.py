@@ -11,6 +11,35 @@ def make_client(tmp_path):
     return TestClient(app)
 
 
+class FakeDailyBriefingService:
+    def __init__(self):
+        self.calls = []
+        self.briefing = {
+            "language": "kn-IN",
+            "alert_text": "ಎಚ್ಚರಿಕೆ. PIN ಹಂಚಬೇಡಿ.",
+            "audio_base64": "c2FtcGxl",
+            "audio_mime_type": "audio/mpeg",
+            "headlines": [
+                {
+                    "title": "ಸುದ್ದಿ",
+                    "snippet": "ಮಾದರಿ ಸುದ್ದಿ.",
+                    "link": "https://news.example/scam",
+                    "source": "Example",
+                    "date": "1 hour ago",
+                }
+            ],
+            "generated_at": "2026-12-19T04:00:00+00:00",
+            "source": "serpapi_google_news",
+        }
+
+    def generate(self, lang):
+        self.calls.append(lang)
+        return {**self.briefing, "language": lang}
+
+    def latest(self, lang):
+        return self.briefing if lang == self.briefing["language"] else None
+
+
 def test_health_and_vite_cors_preflight(tmp_path):
     with make_client(tmp_path) as client:
         assert client.get("/health").json() == {"ok": True}
@@ -23,7 +52,27 @@ def test_health_and_vite_cors_preflight(tmp_path):
                 },
             )
             assert response.status_code == 200
-            assert response.headers["access-control-allow-origin"] == origin
+        assert response.headers["access-control-allow-origin"] == origin
+
+
+def test_daily_briefing_generate_and_latest_routes(tmp_path):
+    service = FakeDailyBriefingService()
+    app = create_app(
+        tmp_path / "briefing-api.sqlite3",
+        daily_briefing_service=service,
+    )
+    with TestClient(app) as client:
+        generated = client.post("/api/daily-briefing", json={"lang": "kn-IN"})
+        latest = client.get("/api/daily-briefing?lang=kn-IN")
+        not_generated = client.get("/api/daily-briefing?lang=ta-IN")
+
+    assert generated.status_code == 200
+    assert generated.json()["audio_mime_type"] == "audio/mpeg"
+    assert generated.json()["headlines"][0]["link"] == "https://news.example/scam"
+    assert latest.json()["available"] is True
+    assert latest.json()["briefing"]["language"] == "kn-IN"
+    assert not_generated.json() == {"available": False, "briefing": None}
+    assert service.calls == ["kn-IN"]
 
 
 def test_fetch_user_and_transactions(tmp_path):
