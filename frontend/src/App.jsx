@@ -203,8 +203,12 @@ function DailyScamBriefing() {
         utterance.lang = selected?.code || "en-IN";
         window.speechSynthesis.speak(utterance);
       }
-    } catch {
-      setError(t.dailyBriefingError);
+    } catch (requestError) {
+      setError(
+        import.meta.env.DEV && requestError?.message
+          ? `${t.dailyBriefingError} (${requestError.message})`
+          : t.dailyBriefingError,
+      );
     } finally {
       setLoading(false);
     }
@@ -440,8 +444,12 @@ function VoiceScreen({ sessionId, startedAt, initialMessage = "", onBack, onRese
           finalTtcf: Math.floor((Date.now() - startedAt) / 1000),
         });
       }
-    } catch {
-      setError(t.apiError);
+    } catch (requestError) {
+      setError(
+        import.meta.env.DEV && requestError?.message
+          ? `${t.apiError} (${requestError.message})`
+          : t.apiError,
+      );
       setState("listening");
     } finally {
       submitLockRef.current = false;

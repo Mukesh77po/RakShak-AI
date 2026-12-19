@@ -8,8 +8,12 @@ async function request(path, options = {}) {
     headers: { "Content-Type": "application/json", ...options.headers },
     ...options,
   });
-  if (!response.ok) throw new Error(`API request failed (${response.status})`);
-  return response.json();
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = typeof payload?.detail === "string" ? `: ${payload.detail}` : "";
+    throw new Error(`API request failed (${response.status})${detail}`);
+  }
+  return payload;
 }
 
 // API mode calls the local FastAPI server; provider-backed features run only when configured there.

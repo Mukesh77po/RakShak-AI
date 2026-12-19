@@ -16,6 +16,7 @@ from database import Database
 from dossier import DossierDetailsMismatch, DossierNotReady, TransactionNotFound
 from daily_scam_reminder import (
     DailyBriefingConfigurationError,
+    DailyBriefingProviderError,
     DailyBriefingService,
     DailyBriefingUnavailable,
     daily_briefing_schedule,
@@ -234,6 +235,8 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(error)) from error
         except DailyBriefingUnavailable as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
+        except DailyBriefingProviderError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
         except Exception as error:
             # Avoid forwarding provider response bodies or credentials to the client.
             raise HTTPException(

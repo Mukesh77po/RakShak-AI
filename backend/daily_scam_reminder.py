@@ -60,6 +60,26 @@ class DailyBriefingUnavailable(DailyBriefingError):
     """Raised when providers return no usable source or output."""
 
 
+class DailyBriefingProviderError(DailyBriefingError):
+    """Safe upstream diagnostic that never includes headers, bodies, or API keys."""
+
+
+def _provider_error_summary(provider: str, error: Exception) -> str:
+    status = getattr(error, "status_code", None) or getattr(error, "status", None)
+    code = getattr(error, "code", None)
+    body = getattr(error, "body", None)
+    if isinstance(body, dict):
+        details = body.get("error", body)
+        if isinstance(details, dict):
+            code = code or details.get("code")
+    safe_provider = re.sub(r"[^A-Za-z0-9_-]", "", provider) or "Provider"
+    safe_code = re.sub(r"[^A-Za-z0-9_.-]", "", str(code)) if code else ""
+    if status:
+        suffix = f", code={safe_code}" if safe_code else ""
+        return f"{safe_provider} request failed (HTTP {status}{suffix})"
+    return f"{safe_provider} request failed ({type(error).__name__})"
+
+
 def _validate_language(user_lang: str) -> str:
     if user_lang not in LANG_PROMPTS:
         raise ValueError("Unsupported briefing language")
@@ -93,37 +113,42 @@ def _create_sarvam_client() -> Any:
 
 
 def _fetch_news(serp_client: Any) -> list[dict[str, str]]:
-    results = serp_client.search(
-        {
-            "engine": "google_news",
-            "q": "UPI fraud OR cyber crime scam India RBI NPCI",
-            "gl": "in",
-            "hl": "en",
-            "tbs": "qdr:d",
-        }
-    )
-    headlines = []
-    for item in (results or {}).get("news_results", [])[:4]:
-        if not isinstance(item, dict):
-            continue
-        title = re.sub(r"\s+", " ", str(item.get("title") or "")).strip()
-        snippet = re.sub(r"\s+", " ", str(item.get("snippet") or "")).strip()
-        if not title:
-            continue
-        link = str(item.get("link") or "").strip()
-        if not link.startswith(("https://", "http://")):
-            link = ""
-        source = re.sub(r"\s+", " ", str(item.get("source") or "")).strip()
-        date = re.sub(r"\s+", " ", str(item.get("date") or "")).strip()
-        headlines.append(
+    try:
+        results = serp_client.search(
             {
-                "title": title[:300],
-                "snippet": snippet[:1200],
-                "link": link,
-                "source": source[:120],
-                "date": date[:120],
+                "engine": "google_news",
+                "q": "UPI fraud OR cyber crime scam India RBI NPCI",
+                "gl": "in",
+                "hl": "en",
+                "tbs": "qdr:d",
             }
         )
+        headlines = []
+        for item in (results or {}).get("news_results", [])[:4]:
+            if not isinstance(item, dict):
+                continue
+            title = re.sub(r"\s+", " ", str(item.get("title") or "")).strip()
+            snippet = re.sub(r"\s+", " ", str(item.get("snippet") or "")).strip()
+            if not title:
+                continue
+            link = str(item.get("link") or "").strip()
+            if not link.startswith(("https://", "http://")):
+                link = ""
+            source = re.sub(r"\s+", " ", str(item.get("source") or "")).strip()
+            date = re.sub(r"\s+", " ", str(item.get("date") or "")).strip()
+            headlines.append(
+                {
+                    "title": title[:300],
+                    "snippet": snippet[:1200],
+                    "link": link,
+                    "source": source[:120],
+                    "date": date[:120],
+                }
+            )
+    except DailyBriefingUnavailable:
+        raise
+    except Exception as error:
+        raise DailyBriefingProviderError(_provider_error_summary("SerpApi", error)) from error
     if not headlines:
         raise DailyBriefingUnavailable(
             "No recent India cyber-safety headlines were returned; no alert was generated."
@@ -153,17 +178,23 @@ def _two_sentences(text: str) -> str:
 
 
 def _sarvam_text(sarvam_client: Any, user_lang: str, raw_news: str) -> str:
-    response = sarvam_client.chat.completions(
-        model="sarvam-m",
-        messages=[
-            {"role": "system", "content": LANG_PROMPTS[user_lang]},
-            {"role": "user", "content": raw_news[:6000]},
-        ],
-    )
     try:
+        response = sarvam_client.chat.completions(
+            model="sarvam-105b",
+            messages=[
+                {"role": "system", "content": LANG_PROMPTS[user_lang]},
+                {"role": "user", "content": raw_news[:6000]},
+            ],
+            max_tokens=220,
+            temperature=0.2,
+        )
         raw_text = response.choices[0].message.content
-    except (AttributeError, IndexError, TypeError) as error:
-        raise DailyBriefingUnavailable("The briefing text service returned no usable alert.") from error
+    except Exception as error:
+        raise DailyBriefingProviderError(
+            _provider_error_summary("Sarvam text", error)
+        ) from error
+    if raw_text is None:
+        raise DailyBriefingUnavailable("The briefing text service returned no usable alert.")
     if not isinstance(raw_text, str):
         raise DailyBriefingUnavailable("The briefing text service returned no usable alert.")
     alert_text = _two_sentences(raw_text)
@@ -194,14 +225,21 @@ def generate_daily_voice_reminder(
     try:
         tts_response = sarvam_client.text_to_speech.convert(
             text=alert_text,
-            target_language_code=user_lang,
-            speaker="meera",
-            model="bulbul:v2",
+            language_code=user_lang,
+            speaker={
+                "en-IN": "shubh_en_narration",
+                "hi-IN": "anand_hi_news",
+                "kn-IN": "chaitra_kn_narration",
+                "ta-IN": "gokul_ta_narration",
+            }[user_lang],
+            model="bulbul:v3",
             output_audio_codec="mp3",
         )
         audio_base64 = tts_response.audios[0]
-    except (AttributeError, IndexError, TypeError) as error:
-        raise DailyBriefingUnavailable("The speech service returned no usable audio.") from error
+    except Exception as error:
+        raise DailyBriefingProviderError(
+            _provider_error_summary("Sarvam speech", error)
+        ) from error
     if not isinstance(audio_base64, str) or not audio_base64.strip():
         raise DailyBriefingUnavailable("The speech service returned no usable audio.")
     try:

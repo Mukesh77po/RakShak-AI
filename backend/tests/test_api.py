@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 import psp_mock
 from database import Database
+from daily_scam_reminder import DailyBriefingProviderError
 from main import create_app
 
 
@@ -40,6 +41,16 @@ class FakeDailyBriefingService:
 
     def latest(self, lang):
         return self.briefing if lang == self.briefing["language"] else None
+
+
+class FailingDailyBriefingService:
+    def generate(self, lang):
+        raise DailyBriefingProviderError(
+            "Sarvam speech request failed (HTTP 401, code=unauthorized)"
+        )
+
+    def latest(self, lang):
+        return None
 
 
 def test_health_and_vite_cors_preflight(tmp_path):
@@ -80,6 +91,20 @@ def test_daily_briefing_generate_and_latest_routes(tmp_path):
     assert latest.json()["briefing"]["language"] == "kn-IN"
     assert not_generated.json() == {"available": False, "briefing": None}
     assert service.calls == ["kn-IN"]
+
+
+def test_daily_briefing_route_returns_safe_provider_diagnostic(tmp_path):
+    app = create_app(
+        tmp_path / "briefing-error.sqlite3",
+        daily_briefing_service=FailingDailyBriefingService(),
+    )
+    with TestClient(app) as client:
+        response = client.post("/api/daily-briefing", json={"lang": "en-IN"})
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "Sarvam speech request failed (HTTP 401, code=unauthorized)"
+    )
 
 
 def test_fetch_user_and_transactions(tmp_path):
