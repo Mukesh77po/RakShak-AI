@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Bell, Check, ChevronDown,
   Clock3, Database, FileText, Headphones, Home as HomeIcon, LockKeyhole,
@@ -12,6 +12,8 @@ import DossierScreen from "./screens/DossierScreen.jsx";
 import PrivacyScreen from "./screens/PrivacyScreen.jsx";
 import SendMoneyScreen from "./screens/SendMoneyScreen.jsx";
 import SoundboxScreen from "./screens/SoundboxScreen.jsx";
+
+const ScanScreen = lazy(() => import("./screens/ScanScreen.jsx"));
 
 const money = (value) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value || 0);
 const formatClock = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
@@ -34,7 +36,7 @@ function DemoTag({ children }) {
 }
 
 function HomeScreen({
-  user, transactions, metrics, loading, onEmergency, onSendMoney, onSoundbox, onPrivacy, onReset,
+  user, transactions, metrics, loading, onEmergency, onScan, onSendMoney, onSoundbox, onPrivacy, onReset,
 }) {
   const { t } = useLanguage();
   return (
@@ -67,7 +69,7 @@ function HomeScreen({
       <section className="quick-section">
         <div className="section-heading"><h2>{t.quickActions}</h2><button className="more-button" aria-label={t.moreActions}><ArrowRight size={16} /></button></div>
         <div className="quick-grid">
-          <QuickAction icon={<ScanLine />} label={t.scan} tone="lavender" />
+          <QuickAction icon={<ScanLine />} label={t.scan} tone="lavender" onClick={onScan} />
           <QuickAction icon={<ArrowUpRight />} label={t.pay} tone="mint" onClick={onSendMoney} />
           <QuickAction icon={<Smartphone />} label={t.recharge} tone="peach" />
           <QuickAction icon={<Store />} label={t.soundboxTitle} tone="sky" onClick={onSoundbox} />
@@ -93,7 +95,7 @@ function HomeScreen({
       </section>
       <nav className="bottom-nav" aria-label={t.navigation}>
         <button className="nav-item nav-active"><HomeIcon size={18} /><span>{t.home}</span></button>
-        <button className="nav-item"><ScanLine size={18} /><span>{t.scan}</span></button>
+        <button className="nav-item" onClick={onScan}><ScanLine size={18} /><span>{t.scan}</span></button>
         <button className="nav-item" onClick={onPrivacy}><Database size={18} /><span>{t.privacyShort}</span></button>
       </nav>
       <div className="home-disclaimer"><DemoTag>{t.demoData}</DemoTag></div>
@@ -671,6 +673,7 @@ function TimelineStep({ item, status, isLast }) {
 const routes = {
   home: "/",
   voice: "/emergency",
+  scan: "/scan",
   dossier: "/dossier",
   send: "/send-money",
   soundbox: "/soundbox",
@@ -864,6 +867,7 @@ export default function App() {
           <HomeScreen
             user={user} transactions={transactions} metrics={metrics} loading={loading}
             onEmergency={() => startEmergency()}
+            onScan={() => navigate("scan")}
             onSendMoney={() => navigate("send")}
             onSoundbox={() => navigate("soundbox")}
             onPrivacy={() => navigate("privacy")}
@@ -895,6 +899,11 @@ export default function App() {
             onBack={() => navigate("home")}
             onSubmit={submitDossier}
           />
+        )}
+        {screen === "scan" && (
+          <Suspense fallback={<main className="feature-screen"><p>{t.loading}</p></main>}>
+            <ScanScreen onBack={() => navigate("home")} />
+          </Suspense>
         )}
         {screen === "send" && <SendMoneyScreen onBack={() => navigate("home")} onToast={showToast} />}
         {screen === "soundbox" && (

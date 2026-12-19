@@ -11,6 +11,7 @@ class Mandate(BaseModel):
     amount: float
     frequency: str
     status: Literal["active", "revoked"]
+    payee_vpa: str | None = None
 
 
 class UserResponse(BaseModel):

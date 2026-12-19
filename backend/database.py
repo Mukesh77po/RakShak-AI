@@ -67,7 +67,8 @@ class Database:
                     merchant TEXT NOT NULL,
                     amount REAL NOT NULL,
                     frequency TEXT NOT NULL,
-                    status TEXT NOT NULL
+                    status TEXT NOT NULL,
+                    payee_vpa TEXT
                 );
                 CREATE TABLE IF NOT EXISTS transactions (
                     utr TEXT PRIMARY KEY,
@@ -103,6 +104,20 @@ class Database:
             connection.execute(
                 "INSERT OR IGNORE INTO account_controls (id, outgoing_frozen) VALUES (1, 0)"
             )
+            mandate_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(mandates)")
+            }
+            if "payee_vpa" not in mandate_columns:
+                connection.execute("ALTER TABLE mandates ADD COLUMN payee_vpa TEXT")
+            # Add deterministic demo mappings when upgrading an existing local seed DB.
+            connection.execute(
+                "UPDATE mandates SET payee_vpa = ? WHERE mandate_id = ? AND payee_vpa IS NULL",
+                ("electricity@okhdfcbank", "MND-1001"),
+            )
+            connection.execute(
+                "UPDATE mandates SET payee_vpa = ? WHERE mandate_id = ? AND payee_vpa IS NULL",
+                ("streamplus@okaxis", "MND-1002"),
+            )
         if seed:
             self.seed_if_empty()
 
@@ -118,11 +133,25 @@ class Database:
             )
             connection.executemany(
                 """INSERT INTO mandates
-                   (mandate_id, merchant, amount, frequency, status)
-                   VALUES (?, ?, ?, ?, ?)""",
+                   (mandate_id, merchant, amount, frequency, status, payee_vpa)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
                 [
-                    ("MND-1001", "Electricity Board", 1800, "monthly", "active"),
-                    ("MND-1002", "StreamPlus", 499, "monthly", "active"),
+                    (
+                        "MND-1001",
+                        "Electricity Board",
+                        1800,
+                        "monthly",
+                        "active",
+                        "electricity@okhdfcbank",
+                    ),
+                    (
+                        "MND-1002",
+                        "StreamPlus",
+                        499,
+                        "monthly",
+                        "active",
+                        "streamplus@okaxis",
+                    ),
                 ],
             )
 
@@ -194,7 +223,7 @@ class Database:
                 "SELECT name, lang, wallet_balance FROM users WHERE id = 1"
             ).fetchone()
             mandates = connection.execute(
-                """SELECT mandate_id, merchant, amount, frequency, status
+                """SELECT mandate_id, merchant, amount, frequency, status, payee_vpa
                    FROM mandates ORDER BY mandate_id"""
             ).fetchall()
         return {

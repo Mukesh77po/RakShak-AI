@@ -1,8 +1,10 @@
 import json
+import sqlite3
 
 from fastapi.testclient import TestClient
 
 import psp_mock
+from database import Database
 from main import create_app
 
 
@@ -82,6 +84,11 @@ def test_fetch_user_and_transactions(tmp_path):
         assert user.json()["name"] == "Ramesh Kumar"
         assert user.json()["wallet_balance"] == 48000
         assert len([m for m in user.json()["mandates"] if m["status"] == "active"]) == 2
+        assert {
+            mandate["payee_vpa"]
+            for mandate in user.json()["mandates"]
+            if mandate["status"] == "active"
+        } == {"electricity@okhdfcbank", "streamplus@okaxis"}
 
         response = client.get("/api/transactions?limit=25")
         assert response.status_code == 200
@@ -94,6 +101,35 @@ def test_fetch_user_and_transactions(tmp_path):
         assert sum(1 for tx in transactions if tx["amount"] == 2400) == 2
         assert any(tx["category"] == "fake_qr_collect" and tx["amount"] == 15000 for tx in transactions)
         assert any(tx["category"] == "screen_share_scam" and tx["amount"] == 12000 for tx in transactions)
+
+
+def test_old_local_database_migrates_mandate_payee_vpas(tmp_path):
+    db_path = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(db_path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL, lang TEXT NOT NULL,
+                wallet_balance REAL NOT NULL
+            );
+            CREATE TABLE mandates (
+                mandate_id TEXT PRIMARY KEY, merchant TEXT NOT NULL, amount REAL NOT NULL,
+                frequency TEXT NOT NULL, status TEXT NOT NULL
+            );
+            INSERT INTO users VALUES (1, 'Ramesh Kumar', 'hi', 48000);
+            INSERT INTO mandates VALUES ('MND-1001', 'Electricity Board', 1800, 'monthly', 'active');
+            INSERT INTO mandates VALUES ('MND-1002', 'StreamPlus', 499, 'monthly', 'active');
+            """
+        )
+
+    database = Database(db_path)
+    database.initialize(seed=True)
+
+    mandates = database.get_user()["mandates"]
+    assert {item["payee_vpa"] for item in mandates} == {
+        "electricity@okhdfcbank",
+        "streamplus@okaxis",
+    }
 
 
 def test_freeze_persists_blocks_mock_transfer_and_records_event(tmp_path):

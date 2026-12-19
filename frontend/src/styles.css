@@ -370,6 +370,55 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .risk-cancel-button, .risk-continue-button { min-height: 41px; display: flex; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 10px; font-size: 9px; font-weight: 700; }
 .risk-cancel-button { color: #b42d3d; background: #fff0f2; }.risk-continue-button { color: white; background: #1768b8; }
 
+/* Laptop-camera UPI QR review */
+.scan-card, .scan-review-card { padding: 18px; border: 1px solid #e5edf5; border-radius: 17px; background: #fff; box-shadow: 0 8px 24px #1638580b; }
+.scan-review-card { margin-top: 13px; }
+.scan-intro-icon, .scan-review-title > span { width: 43px; height: 43px; display: grid; place-items: center; border-radius: 13px; color: #1768b9; background: #eaf4ff; }
+.scan-card h1 { margin: 12px 0 4px; color: #203956; font: 800 18px "Manrope", sans-serif; }
+.scan-card > p { color: #8796a8; font-size: 9px; line-height: 1.5; }
+.camera-frame { position: relative; min-height: 190px; margin-top: 13px; overflow: hidden; border: 1px solid #d7e1ec; border-radius: 13px; background: #12243a; }
+.camera-frame-active { min-height: 230px; border-color: #16866b; box-shadow: 0 0 0 3px #16866b20; }
+.camera-video { display: block; width: 100%; height: 230px; object-fit: cover; }
+.camera-video-hidden { display: none; }
+.camera-placeholder { min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; color: #b5c8dd; font-size: 9px; }
+.camera-live-tag { position: absolute; top: 9px; left: 9px; display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border-radius: 99px; color: white; background: #112b43d9; font-size: 7px; font-weight: 800; letter-spacing: .4px; }
+.camera-live-tag i { width: 6px; height: 6px; border-radius: 50%; background: #27d19a; box-shadow: 0 0 0 3px #27d19a33; }
+.scan-camera-privacy { margin: 7px 0 0 !important; color: #8797a8 !important; font-size: 8px !important; }
+.scan-actions { display: grid; gap: 7px; margin-top: 11px; }
+.scan-primary-button, .scan-sample-button, .scan-again-button { min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 9px; color: white; background: #0b60b5; font-size: 9px; font-weight: 700; }
+.scan-primary-button:disabled, .scan-confirm-button:disabled { opacity: .55; cursor: not-allowed; }
+.scan-stop-button { background: #596b7e; }
+.scan-sample-button { width: 100%; margin-top: 7px; border: 1px solid #dfe9f3; color: #27689f; background: #f5f9fe; }
+.scan-manual-entry { margin-top: 13px; padding-top: 11px; border-top: 1px solid #edf1f6; }
+.scan-manual-entry summary { color: #56708b; font-size: 9px; font-weight: 700; cursor: pointer; }
+.scan-manual-entry textarea { display: block; min-height: 54px; resize: vertical; font: 9px/1.4 "DM Sans", sans-serif; }
+.scan-error { margin: 9px 0 0 !important; color: #b83242 !important; font-size: 9px !important; }
+.scan-muted { margin: 8px 0 0 !important; color: #8696a8; font-size: 8px !important; }
+.scan-review-title { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+.scan-review-title > span { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; }
+.scan-review-title > div { display: flex; flex-direction: column; gap: 3px; }
+.scan-review-title strong { color: #243b56; font: 700 12px "Manrope", sans-serif; }
+.scan-review-title small { color: #8a99ab; font-size: 8px; }
+.scan-payment-details { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 10px; border-radius: 10px; background: #f5f8fc; }
+.scan-payment-details span { color: #8595a8; font-size: 8px; }
+.scan-payment-details strong { overflow-wrap: anywhere; color: #304862; font-size: 10px; }
+.scan-payment-details .scan-vpa { margin-bottom: 4px; color: #51708d; font-size: 9px; }
+.autopay-match-warning { margin-top: 12px; padding: 10px; border: 1px solid #f2d8ad; border-radius: 10px; color: #755020; background: #fff8eb; }
+.autopay-warning-heading { display: flex; align-items: center; gap: 6px; color: #9a611b; font-size: 9px; font-weight: 800; }
+.autopay-match-warning p { margin: 7px 0 4px; color: #765b38; font-size: 8px; line-height: 1.5; }
+.autopay-match-warning small { color: #967d5b; font-size: 8px; line-height: 1.45; }
+.autopay-no-match { display: flex; align-items: center; gap: 6px; margin-top: 11px; padding: 8px; border-radius: 8px; color: #167251; background: #ebf8f2; font-size: 8px; }
+.scan-review-reminder { margin: 10px 0 0; color: #7b8da2; font-size: 8px; line-height: 1.4; }
+.scan-decision-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
+.scan-cancel-button, .scan-confirm-button { min-height: 41px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 5px; border: 0; border-radius: 9px; font-size: 8px; font-weight: 800; }
+.scan-cancel-button { color: #b42d3d; background: #fff0f2; }
+.scan-confirm-button { color: white; background: #168269; }
+.scan-decision-result { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 11px; padding: 10px; border-radius: 9px; font-size: 9px; font-weight: 700; }
+.scan-result-success { color: #147355; background: #e9f8f1; }
+.scan-result-cancelled { color: #8c4950; background: #fff1f2; }
+.scan-safety-note { margin: 9px 0 0; color: #8999aa; font-size: 7px; line-height: 1.4; text-align: center; }
+.scan-again-button { width: 100%; margin-top: 10px; }
+
 /* Merchant soundbox simulator */
 .soundbox-device { position: relative; min-height: 288px; padding: 14px 15px 17px; border: 1px solid #ced9e6; border-radius: 24px; background: linear-gradient(145deg, #f8fafc, #e5ebf2); box-shadow: 0 13px 30px #233f5e20, inset 0 2px 4px white; }
 .device-topline, .device-bottomline { display: flex; align-items: center; justify-content: space-between; gap: 6px; }

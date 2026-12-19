@@ -21,11 +21,14 @@ Local server liveness probe: `{ "ok": true }`.
       "merchant": "Electricity Board",
       "amount": 1800,
       "frequency": "monthly",
-      "status": "active"
+      "status": "active",
+      "payee_vpa": "electricity@okhdfcbank"
     }
   ]
 }
 ```
+
+`payee_vpa` is a synthetic demo mapping used to check a scanned QR against active AutoPay fixtures; it is not a bank-sourced mandate relationship.
 
 ### `GET /api/transactions?limit=N`
 

@@ -12,8 +12,8 @@ export async function getUser() {
     lang: "en",
     wallet_balance: 28450.75,
     mandates: [
-      { id: "mandate_demo_01", merchant: "StreamBox", amount: 499, frequency: "Monthly", status: "active" },
-      { id: "mandate_demo_02", merchant: "City Power", amount: 1200, frequency: "Monthly", status: "active" },
+      { mandate_id: "mandate_demo_01", merchant: "StreamPlus", amount: 499, frequency: "monthly", status: "active", payee_vpa: "streamplus@okaxis" },
+      { mandate_id: "mandate_demo_02", merchant: "Electricity Board", amount: 1800, frequency: "monthly", status: "active", payee_vpa: "electricity@okhdfcbank" },
     ],
   };
 }
