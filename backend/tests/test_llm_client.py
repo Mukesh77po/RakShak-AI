@@ -170,8 +170,48 @@ def test_gemini_adapter_uses_json_schema_and_google_compatible_token_field():
     assert raw.last_request["max_tokens"] == 160
     assert "max_completion_tokens" not in raw.last_request
     assert raw.last_request["response_format"]["type"] == "json_schema"
+    assert "additionalProperties" not in raw.last_request["response_format"]["json_schema"]["schema"]
     assert response.content[0].name == "precheck_result"
     assert response.content[0].input["risk"] == "low"
+
+
+def test_gemini_function_tools_omit_openapi_only_schema_keywords():
+    raw = FakeGroqClient(
+        fake_response(
+            tool_call=("freeze_transfers", {"session_id": "demo-1"}, "call-1")
+        )
+    )
+    GeminiLLMClient(raw).messages.create(
+        model="gemini-3.5-flash-lite",
+        system="system",
+        max_tokens=100,
+        messages=[{"role": "user", "content": "Stop outgoing payments."}],
+        tools=[
+            {
+                "name": "freeze_transfers",
+                "description": "Mock-only action.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "session_id": {"type": "string"},
+                        "details": {
+                            "type": "object",
+                            "properties": {"reason": {"type": "string"}},
+                            "additionalProperties": False,
+                        },
+                    },
+                    "required": ["session_id"],
+                    "additionalProperties": False,
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                },
+            }
+        ],
+    )
+
+    parameters = raw.last_request["tools"][0]["function"]["parameters"]
+    assert "$schema" not in parameters
+    assert "additionalProperties" not in parameters
+    assert "additionalProperties" not in parameters["properties"]["details"]
 
 
 def test_gemini_timeout_falls_back_to_next_configured_flash_model():

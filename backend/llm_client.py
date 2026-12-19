@@ -60,7 +60,19 @@ class _Messages:
         }
 
     @staticmethod
-    def _tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    def _gemini_schema(schema: Any) -> Any:
+        """Drop JSON Schema keywords not supported by Gemini function declarations."""
+        if isinstance(schema, list):
+            return [_Messages._gemini_schema(item) for item in schema]
+        if isinstance(schema, dict):
+            return {
+                key: _Messages._gemini_schema(value)
+                for key, value in schema.items()
+                if key not in {"additionalProperties", "$schema"}
+            }
+        return schema
+
+    def _tools(self, tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
         if not tools:
             return None
         return [
@@ -69,7 +81,11 @@ class _Messages:
                 "function": {
                     "name": tool["name"],
                     "description": tool.get("description", ""),
-                    "parameters": tool["input_schema"],
+                    "parameters": (
+                        self._gemini_schema(tool["input_schema"])
+                        if self.provider == "gemini"
+                        else tool["input_schema"]
+                    ),
                 },
             }
             for tool in tools
@@ -185,7 +201,11 @@ class _Messages:
                 "json_schema": {
                     "name": forced_tool_name,
                     "strict": False,
-                    "schema": schema,
+                    "schema": (
+                        self._gemini_schema(schema)
+                        if self.provider == "gemini"
+                        else schema
+                    ),
                 },
             }
         elif converted_tools:
