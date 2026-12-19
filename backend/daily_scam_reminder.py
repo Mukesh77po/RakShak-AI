@@ -72,7 +72,7 @@ def _provider_error_summary(provider: str, error: Exception) -> str:
         details = body.get("error", body)
         if isinstance(details, dict):
             code = code or details.get("code")
-    safe_provider = re.sub(r"[^A-Za-z0-9_-]", "", provider) or "Provider"
+    safe_provider = re.sub(r"[^A-Za-z0-9 _-]", "", provider).strip() or "Provider"
     safe_code = re.sub(r"[^A-Za-z0-9_.-]", "", str(code)) if code else ""
     if status:
         suffix = f", code={safe_code}" if safe_code else ""
@@ -179,7 +179,7 @@ def _two_sentences(text: str) -> str:
 
 def _sarvam_text(sarvam_client: Any, user_lang: str, raw_news: str) -> str:
     try:
-        response = sarvam_client.chat.completions(
+        response = sarvam_client.chat.completions_v2(
             # This variant disables reasoning and is intended for voice/chat
             # workloads. sarvam-105b may spend a short output budget on
             # reasoning_content and return message.content=null.

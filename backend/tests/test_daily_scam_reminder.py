@@ -23,7 +23,7 @@ class FakeSerpApi:
 
 class FakeSarvam:
     def __init__(self, text="पहला अलर्ट। दूसरा अलर्ट। तीसरा वाक्य हटना चाहिए।"):
-        self.chat = SimpleNamespace(completions=self.complete)
+        self.chat = SimpleNamespace(completions_v2=self.complete)
         self.text_to_speech = SimpleNamespace(convert=self.convert)
         self.text = text
         self.chat_request = None
