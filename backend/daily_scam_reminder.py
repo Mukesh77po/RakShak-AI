@@ -144,20 +144,43 @@ def _parse_news_date(value: Any, now: datetime) -> datetime | None:
             return now - timedelta(days=count * days_per_unit[unit])
 
     absolute = raw.split("·", 1)[0].split("|", 1)[0].strip()
+    iso_value = absolute.replace("Z", "+00:00")
     try:
-        parsed = datetime.fromisoformat(absolute.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(iso_value)
         return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
     except ValueError:
         pass
 
-    for date_format in ("%b %d, %Y", "%B %d, %Y", "%Y-%m-%d", "%b %d", "%B %d"):
+    # SerpApi Google News date strings may include a numeric timezone and
+    # trailing timezone abbreviation, e.g. "07/25/2026, 05:14 AM, +1000 AEST".
+    no_tz_abbreviation = re.sub(r"\s+[A-Z]{2,5}$", "", absolute)
+    date_formats = (
+        "%m/%d/%Y, %I:%M %p, %z",
+        "%m/%d/%Y, %I:%M %p",
+        "%d/%m/%Y, %I:%M %p, %z",
+        "%d/%m/%Y, %I:%M %p",
+        "%m/%d/%Y",
+        "%d/%m/%Y",
+        "%b %d, %Y, %I:%M %p, %z",
+        "%b %d, %Y, %I:%M %p",
+        "%B %d, %Y, %I:%M %p, %z",
+        "%B %d, %Y, %I:%M %p",
+        "%b %d, %Y",
+        "%B %d, %Y",
+        "%Y-%m-%d",
+        "%b %d",
+        "%B %d",
+    )
+    for date_format in date_formats:
         try:
-            parsed = datetime.strptime(absolute, date_format)
+            parsed = datetime.strptime(no_tz_abbreviation, date_format)
             if "%Y" not in date_format:
                 parsed = parsed.replace(year=now.year)
                 if parsed.date() > (now + timedelta(days=1)).date():
                     parsed = parsed.replace(year=now.year - 1)
-            return parsed.replace(tzinfo=timezone.utc)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc)
         except ValueError:
             continue
     return None
@@ -187,7 +210,10 @@ def _fetch_news(
             snippet = re.sub(r"\s+", " ", str(item.get("snippet") or "")).strip()
             if not title:
                 continue
-            published_at = _parse_news_date(item.get("date"), reference_time)
+            published_at = _parse_news_date(
+                item.get("iso_date") or item.get("date"),
+                reference_time,
+            )
             if published_at is None:
                 continue
             age = reference_time - published_at
@@ -197,7 +223,11 @@ def _fetch_news(
             if not link.startswith(("https://", "http://")):
                 link = ""
             source = re.sub(r"\s+", " ", str(item.get("source") or "")).strip()
-            date = re.sub(r"\s+", " ", str(item.get("date") or "")).strip()
+            date = re.sub(
+                r"\s+",
+                " ",
+                str(item.get("date") or item.get("iso_date") or ""),
+            ).strip()
             dated_headlines.append(
                 (
                     published_at,

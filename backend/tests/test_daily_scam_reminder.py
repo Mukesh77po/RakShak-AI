@@ -7,6 +7,7 @@ import pytest
 from daily_scam_reminder import (
     DailyBriefingService,
     DailyBriefingUnavailable,
+    _parse_news_date,
     _next_run,
     generate_daily_voice_reminder,
 )
@@ -114,6 +115,14 @@ def test_daily_briefing_rejects_unsupported_language():
             serp_client=FakeSerpApi([{"title": "News"}]),
             sarvam_client=FakeSarvam(),
         )
+
+
+def test_parses_serpapi_absolute_date_with_timezone_abbreviation():
+    now = datetime(2026, 12, 19, tzinfo=timezone.utc)
+
+    published_at = _parse_news_date("11/18/2026, 05:14 AM, +0530 IST", now)
+
+    assert published_at == datetime(2026, 11, 17, 23, 44, tzinfo=timezone.utc)
 
 
 def test_daily_briefing_service_caches_by_language(tmp_path, monkeypatch):
