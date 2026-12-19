@@ -71,7 +71,7 @@ def test_daily_briefing_fetches_news_localizes_text_and_generates_mp3():
     assert "सरल हिंदी" in sarvam.chat_request["messages"][0]["content"]
     assert sarvam.tts_request["language_code"] == "hi-IN"
     assert sarvam.tts_request["speaker"] == "anand_hi_news"
-    assert sarvam.tts_request["model"] == "bulbul:v3"
+    assert sarvam.tts_request["model"] == "bulbul:v4-flash"
     assert sarvam.tts_request["output_audio_codec"] == "mp3"
 
 

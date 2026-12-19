@@ -235,7 +235,9 @@ def generate_daily_voice_reminder(
                 "kn-IN": "chaitra_kn_narration",
                 "ta-IN": "gokul_ta_narration",
             }[user_lang],
-            model="bulbul:v3",
+            # These localized *_language_style voices belong to Bulbul v4 Flash;
+            # Bulbul v3 expects short speaker IDs such as "shubh".
+            model="bulbul:v4-flash",
             output_audio_codec="mp3",
         )
         audio_base64 = tts_response.audios[0]
