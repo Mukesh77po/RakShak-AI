@@ -21,7 +21,7 @@
 ## What it demonstrates
 
 - **Before a payment:** A contextual precheck explains signals such as a first-time payee, active call, high amount, and urgency language.
-- **Scan before paying:** The laptop camera reads standard UPI payment QR links, checks the QR's payee VPA against active demo AutoPay mandates, and requires an explicit confirm-or-cancel choice. The payment remains simulated.
+- **Scan before paying:** The laptop camera or a local QR image reads standard UPI payment links, checks the payee VPA against active demo AutoPay mandates, and requires explicit confirm-or-cancel. Sample flagged, normal, and AutoPay-linked QRs are synthetic fixtures; no real payment is sent.
 - **After a suspected loss:** A consent-first, multilingual flow accepts voice or typed descriptions in English, Hindi, Kannada, or Tamil.
 - **AI-assisted triage (live mode):** A Groq model interprets the report, classifies incident type and severity, and selects from backend-controlled tools. Structured outputs are used for classification and precheck results.
 - **Daily cyber-scam briefing:** In live mode, SerpApi fetches recent Indian cyber/UPI headlines and Sarvam prepares a two-sentence alert with audio in English, Hindi, Kannada, or Tamil. Mock mode uses clearly labelled sample headlines and browser speech.

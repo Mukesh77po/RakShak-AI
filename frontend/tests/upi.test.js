@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { findActiveMandateForPayee, parseUpiPaymentQr } from "../src/upi.js";
+import {
+  findActiveMandateForPayee,
+  isMockFlaggedUpiVpa,
+  parseUpiPaymentQr,
+} from "../src/upi.js";
 
 test("parses a UPI QR into a safe recipient summary", () => {
   const payment = parseUpiPaymentQr(
@@ -40,4 +44,9 @@ test("matches only an active mandate linked to the scanned VPA", () => {
     "Electricity",
   );
   assert.equal(findActiveMandateForPayee(mandates, "shop@okaxis"), null);
+});
+
+test("only labels the seeded synthetic scam fixtures as mock-flagged", () => {
+  assert.equal(isMockFlaggedUpiVpa("COLLECT-FAST@OKSCAM"), true);
+  assert.equal(isMockFlaggedUpiVpa("freshmart@okhdfcbank"), false);
 });

@@ -1,4 +1,10 @@
 const UPI_VPA_PATTERN = /^[A-Za-z0-9._-]{2,128}@[A-Za-z0-9.-]{2,64}$/;
+// Keep aligned with backend/risk_mock.py; these are synthetic demo markers only.
+const MOCK_FLAGGED_UPI_VPAS = new Set([
+  "collect-fast@okscam",
+  "urgent-help@okscam",
+  "verify-now@fraudmock",
+]);
 
 export function parseUpiPaymentQr(rawValue) {
   const value = String(rawValue || "").trim();
@@ -43,4 +49,8 @@ export function findActiveMandateForPayee(mandates, payeeVpa) {
     String(mandate?.status || "").toLowerCase() === "active"
     && String(mandate?.payee_vpa || "").trim().toLowerCase() === normalizedVpa
   )) || null;
+}
+
+export function isMockFlaggedUpiVpa(payeeVpa) {
+  return MOCK_FLAGGED_UPI_VPAS.has(String(payeeVpa || "").trim().toLowerCase());
 }

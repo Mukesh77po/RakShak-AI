@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, Camera, Check, CreditCard, QrCode, ShieldAlert, X,
+  ArrowLeft, Camera, Check, CreditCard, QrCode, ShieldAlert, Upload, X,
 } from "lucide-react";
 import { BrowserQRCodeReader } from "@zxing/browser";
+import { QRCodeSVG } from "qrcode.react";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import * as api from "../api/index.js";
-import { findActiveMandateForPayee, parseUpiPaymentQr } from "../upi.js";
+import {
+  findActiveMandateForPayee,
+  isMockFlaggedUpiVpa,
+  parseUpiPaymentQr,
+} from "../upi.js";
 
 const money = (value) => new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -13,13 +18,43 @@ const money = (value) => new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 2,
 }).format(Number(value) || 0);
 
-const SAMPLE_UPI_QR = "upi://pay?pa=electricity%40okhdfcbank&pn=Electricity%20Board&am=1800&cu=INR";
+const makeUpiQr = (payeeVpa, payeeName, amount) => (
+  `upi://pay?pa=${encodeURIComponent(payeeVpa)}&pn=${encodeURIComponent(payeeName)}&am=${amount}&cu=INR`
+);
+
+const SAMPLE_PAYMENTS = [
+  {
+    id: "flagged",
+    titleKey: "scanSampleScam",
+    noteKey: "scanSampleScamNote",
+    tagKey: "scanSampleFlaggedTag",
+    payload: makeUpiQr("collect-fast@okscam", "Unknown QR Merchant", 15000),
+    tone: "scan-sample-flagged",
+  },
+  {
+    id: "normal",
+    titleKey: "scanSampleNormal",
+    noteKey: "scanSampleNormalNote",
+    tagKey: "scanSampleNormalTag",
+    payload: makeUpiQr("freshmart@okhdfcbank", "FreshMart Store", 2400),
+    tone: "scan-sample-normal",
+  },
+  {
+    id: "autopay",
+    titleKey: "scanSampleAutopay",
+    noteKey: "scanSampleAutopayNote",
+    tagKey: "scanSampleAutopayTag",
+    payload: makeUpiQr("electricity@okhdfcbank", "Electricity Board", 1800),
+    tone: "scan-sample-autopay",
+  },
+];
 
 export default function ScanScreen({ onBack }) {
   const { t } = useLanguage();
   const videoRef = useRef(null);
   const controlsRef = useRef(null);
   const qrHandledRef = useRef(false);
+  const scanSessionRef = useRef(0);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [manualValue, setManualValue] = useState("");
@@ -29,6 +64,7 @@ export default function ScanScreen({ onBack }) {
   const [mandatesLoaded, setMandatesLoaded] = useState(false);
   const [mandatesError, setMandatesError] = useState(false);
   const [decision, setDecision] = useState("");
+  const [imageLoading, setImageLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -44,6 +80,7 @@ export default function ScanScreen({ onBack }) {
       });
     return () => {
       active = false;
+      scanSessionRef.current += 1;
       controlsRef.current?.stop();
       const stream = videoRef.current?.srcObject;
       stream?.getTracks?.().forEach((track) => track.stop());
@@ -51,6 +88,7 @@ export default function ScanScreen({ onBack }) {
   }, []);
 
   const stopCamera = () => {
+    scanSessionRef.current += 1;
     controlsRef.current?.stop();
     controlsRef.current = null;
     const stream = videoRef.current?.srcObject;
@@ -76,12 +114,36 @@ export default function ScanScreen({ onBack }) {
     }
   };
 
+  const uploadQrImage = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024) {
+      setCameraError(t.scanImageInvalid);
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    setImageLoading(true);
+    setCameraError("");
+    try {
+      const result = await new BrowserQRCodeReader().decodeFromImageUrl(objectUrl);
+      readQr(result.getText());
+    } catch {
+      setCameraError(t.scanImageNoQr);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+      setImageLoading(false);
+    }
+  };
+
   const startCamera = async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError(t.scanCameraUnavailable);
       return;
     }
     if (!videoRef.current) return;
+    const scanSession = ++scanSessionRef.current;
     qrHandledRef.current = false;
     setCameraError("");
     setCameraActive(true);
@@ -91,7 +153,11 @@ export default function ScanScreen({ onBack }) {
         undefined,
         videoRef.current,
         (result, _error, scannerControls) => {
-          if (!result || qrHandledRef.current) return;
+          if (
+            !result
+            || qrHandledRef.current
+            || scanSession !== scanSessionRef.current
+          ) return;
           qrHandledRef.current = true;
           scannerControls.stop();
           controlsRef.current = null;
@@ -99,7 +165,7 @@ export default function ScanScreen({ onBack }) {
           readQr(result.getText());
         },
       );
-      if (qrHandledRef.current) {
+      if (qrHandledRef.current || scanSession !== scanSessionRef.current) {
         controls.stop();
       } else {
         controlsRef.current = controls;
@@ -118,6 +184,7 @@ export default function ScanScreen({ onBack }) {
   const activeMandate = payment
     ? findActiveMandateForPayee(mandates, payment.payeeVpa)
     : null;
+  const mockFlagged = payment ? isMockFlaggedUpiVpa(payment.payeeVpa) : false;
   const amountValue = Number(amount);
   const canConfirm = mandatesLoaded
     && !mandatesError
@@ -187,12 +254,43 @@ export default function ScanScreen({ onBack }) {
               <Camera size={16} />{t.scanStartCamera}
             </button>
           )}
-          {api.apiMode === "mock" && !payment && (
-            <button className="scan-sample-button" type="button" onClick={() => readQr(SAMPLE_UPI_QR)}>
-              <QrCode size={15} />{t.scanUseSample}
-            </button>
-          )}
+          <label className={`scan-sample-button scan-upload-button ${imageLoading ? "scan-upload-disabled" : ""}`}>
+            <Upload size={15} />{imageLoading ? t.scanReadingImage : t.scanUploadQr}
+            <input
+              className="scan-file-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={imageLoading}
+              onChange={uploadQrImage}
+            />
+          </label>
         </div>
+
+        {!payment && (
+          <section className="scan-samples" aria-labelledby="scan-samples-title">
+            <div className="scan-samples-heading">
+              <h2 id="scan-samples-title">{t.scanSamplesTitle}</h2>
+              <span>{t.mockLabel}</span>
+            </div>
+            <p>{t.scanSamplesDisclaimer}</p>
+            <div className="scan-samples-grid">
+              {SAMPLE_PAYMENTS.map((sample) => (
+                <article
+                  className={`scan-sample-card ${sample.tone}`}
+                  key={sample.id}
+                >
+                  <QRCodeSVG value={sample.payload} size={116} level="M" title={t[sample.titleKey]} />
+                  <span className="scan-sample-copy">
+                    <strong>{t[sample.titleKey]}</strong>
+                    <small>{t[sample.noteKey]}</small>
+                    <em>{t[sample.tagKey]}</em>
+                    <button type="button" onClick={() => readQr(sample.payload)}>{t.scanSelectSample}</button>
+                  </span>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         {!payment && (
           <details className="scan-manual-entry">
@@ -259,6 +357,12 @@ export default function ScanScreen({ onBack }) {
             </div>
           ) : (
             <div className="autopay-no-match"><Check size={15} />{t.scanNoAutopay}</div>
+          )}
+          {mockFlagged && (
+            <div className="scan-mock-flag-warning" role="alert">
+              <div className="autopay-warning-heading"><ShieldAlert size={16} />{t.scanMockFlagTitle}</div>
+              <p>{t.scanMockFlagDetails}</p>
+            </div>
           )}
 
           {!decision && (

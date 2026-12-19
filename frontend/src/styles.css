@@ -389,6 +389,24 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .scan-primary-button:disabled, .scan-confirm-button:disabled { opacity: .55; cursor: not-allowed; }
 .scan-stop-button { background: #596b7e; }
 .scan-sample-button { width: 100%; margin-top: 7px; border: 1px solid #dfe9f3; color: #27689f; background: #f5f9fe; }
+.scan-upload-button { position: relative; overflow: hidden; cursor: pointer; }
+.scan-upload-disabled { opacity: .6; cursor: wait; }
+.scan-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.scan-samples { margin-top: 13px; padding-top: 11px; border-top: 1px solid #edf1f6; }
+.scan-samples-heading { display: flex; align-items: center; justify-content: space-between; }
+.scan-samples-heading h2 { margin: 0; color: #344a63; font: 700 10px "Manrope", sans-serif; }
+.scan-samples-heading > span { padding: 3px 6px; border-radius: 99px; color: #71849a; background: #f2f6fa; font-size: 7px; font-weight: 800; }
+.scan-samples > p { margin: 5px 0 8px; color: #8a99a9; font-size: 8px; line-height: 1.4; }
+.scan-samples-grid { display: grid; gap: 7px; }
+.scan-sample-card { width: 100%; min-height: 132px; display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid #e4ebf3; border-radius: 10px; color: #2e435b; background: white; text-align: left; }
+.scan-sample-card svg { flex: 0 0 116px; padding: 3px; border: 1px solid #edf1f5; border-radius: 5px; background: white; }
+.scan-sample-copy { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.scan-sample-copy strong { font-size: 9px; line-height: 1.3; }
+.scan-sample-copy small { color: #8494a6; font-size: 7px; line-height: 1.35; }
+.scan-sample-copy em { padding: 3px 5px; border-radius: 99px; color: #9e3a45; background: #fff0f1; font-size: 6px; font-style: normal; font-weight: 800; }
+.scan-sample-copy button { padding: 4px 7px; border: 0; border-radius: 6px; color: #1768b9; background: #edf6ff; font-size: 7px; font-weight: 800; }
+.scan-sample-normal .scan-sample-copy em { color: #147355; background: #eaf8f1; }
+.scan-sample-autopay .scan-sample-copy em { color: #8a5a16; background: #fff5df; }
 .scan-manual-entry { margin-top: 13px; padding-top: 11px; border-top: 1px solid #edf1f6; }
 .scan-manual-entry summary { color: #56708b; font-size: 9px; font-weight: 700; cursor: pointer; }
 .scan-manual-entry textarea { display: block; min-height: 54px; resize: vertical; font: 9px/1.4 "DM Sans", sans-serif; }
@@ -407,6 +425,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .autopay-warning-heading { display: flex; align-items: center; gap: 6px; color: #9a611b; font-size: 9px; font-weight: 800; }
 .autopay-match-warning p { margin: 7px 0 4px; color: #765b38; font-size: 8px; line-height: 1.5; }
 .autopay-match-warning small { color: #967d5b; font-size: 8px; line-height: 1.45; }
+.scan-mock-flag-warning { margin-top: 10px; padding: 10px; border: 1px solid #f1c7ca; border-radius: 10px; color: #883946; background: #fff1f2; }
+.scan-mock-flag-warning .autopay-warning-heading { color: #ac3343; }
+.scan-mock-flag-warning p { margin: 6px 0 0; color: #945560; font-size: 8px; line-height: 1.45; }
 .autopay-no-match { display: flex; align-items: center; gap: 6px; margin-top: 11px; padding: 8px; border-radius: 8px; color: #167251; background: #ebf8f2; font-size: 8px; }
 .scan-review-reminder { margin: 10px 0 0; color: #7b8da2; font-size: 8px; line-height: 1.4; }
 .scan-decision-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
