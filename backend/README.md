@@ -11,7 +11,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-The default live provider is Google Gemini through its OpenAI-compatible API. Set your Google AI Studio key in `GEMINI_API_KEY`; the default model is `gemini-3.8-flash`. To use Groq instead, set `LLM_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL`. Never put API keys in the frontend or commit `.env`.
+The default live provider is Google Gemini through its OpenAI-compatible API. Set your Google AI Studio key in `GEMINI_API_KEY`; the default model is the lower-latency `gemini-3.5-flash-lite`. If a Gemini request times out or a model is unavailable, the backend tries `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, and then `gemini-2.5-flash-lite` (skipping the selected primary model). Configure `GEMINI_FALLBACK_MODELS` to change that list and `GEMINI_TIMEOUT_SECONDS` (default `20`) to tune the per-model timeout. To use Groq instead, set `LLM_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL`. Never put API keys in the frontend or commit `.env`.
 
 The Gemini Developer API free tier has quotas and only some models are free. Google may use free-tier prompts and responses to improve its products; use synthetic demo data, not real customer or payment information. See Google's [current pricing and data terms](https://ai.google.dev/gemini-api/docs/pricing).
 
@@ -41,7 +41,9 @@ Add the Gemini settings to the actual `backend/.env` file (editing `.env.example
 ```env
 LLM_PROVIDER=gemini
 GEMINI_API_KEY=your_private_key
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash-lite
+GEMINI_TIMEOUT_SECONDS=20
 ```
 
 Restart Uvicorn after editing `.env`. To verify the key is loaded without printing it, run from `backend/`:

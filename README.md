@@ -61,7 +61,9 @@ The default provider is Google Gemini. Set your private Google AI Studio key and
 ```env
 LLM_PROVIDER=gemini
 GEMINI_API_KEY=your_private_key
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash-lite
+GEMINI_TIMEOUT_SECONDS=20
 ```
 
 For the live daily briefing, also set `SERPAPI_KEY` and `SARVAM_API_KEY` in `backend/.env`. To enable the server's daily cache refresh at **09:30 Asia/Kolkata**, set:

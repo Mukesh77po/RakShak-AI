@@ -174,6 +174,37 @@ def test_gemini_adapter_uses_json_schema_and_google_compatible_token_field():
     assert response.content[0].input["risk"] == "low"
 
 
+def test_gemini_timeout_falls_back_to_next_configured_flash_model():
+    class FallbackGeminiClient(FakeGroqClient):
+        def __init__(self):
+            super().__init__(fake_response(text="ready on fallback"))
+            self.models = []
+
+        def create_completion(self, **kwargs):
+            self.models.append(kwargs["model"])
+            if len(self.models) == 1:
+                error = RuntimeError("request timed out")
+                error.status_code = 503
+                raise error
+            self.last_request = kwargs
+            return self.response
+
+    raw = FallbackGeminiClient()
+    result = GeminiLLMClient(
+        raw,
+        fallback_models=("gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    ).messages.create(
+        model="gemini-3.8-flash",
+        system="system",
+        max_tokens=100,
+        messages=[{"role": "user", "content": "hello"}],
+    )
+
+    assert raw.models == ["gemini-3.8-flash", "gemini-3.1-flash-lite"]
+    assert raw.last_request["reasoning_effort"] == "low"
+    assert result.content[0].text == "ready on fallback"
+
+
 def test_groq_tool_generation_failure_retries_once_at_lower_temperature():
     class RetryGroqClient(FakeGroqClient):
         def __init__(self):

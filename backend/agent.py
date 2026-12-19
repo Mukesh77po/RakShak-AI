@@ -195,7 +195,15 @@ class AgentService:
         elif self.provider_name == "groq":
             self.model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
         else:
-            self.model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+            self.model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+        self.gemini_fallback_models = tuple(
+            model.strip()
+            for model in os.getenv(
+                "GEMINI_FALLBACK_MODELS",
+                "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash-lite",
+            ).split(",")
+            if model.strip()
+        )
         self._sessions: dict[str, AgentSession] = {}
         self._sessions_lock = Lock()
         self.dossiers = DossierService(
@@ -218,13 +226,18 @@ class AgentService:
                 raise AgentConfigurationError("GEMINI_API_KEY is not configured")
             from openai import OpenAI
 
+            try:
+                timeout = max(5.0, min(60.0, float(os.getenv("GEMINI_TIMEOUT_SECONDS", "20"))))
+            except ValueError:
+                timeout = 20.0
             self._client = GeminiLLMClient(
                 OpenAI(
                     api_key=api_key,
                     base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-                    timeout=45.0,
-                    max_retries=1,
-                )
+                    timeout=timeout,
+                    max_retries=0,
+                ),
+                fallback_models=self.gemini_fallback_models,
             )
             return self._client
         if self.provider_name == "groq":

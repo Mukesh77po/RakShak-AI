@@ -1,9 +1,12 @@
 """OpenAI-compatible chat-completions adapters for Gemini and Groq."""
 
 import json
+import logging
 import re
 from types import SimpleNamespace
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def provider_error_summary(error: Exception, provider: str = "AI") -> str:
@@ -31,10 +34,30 @@ def provider_error_summary(error: Exception, provider: str = "AI") -> str:
 
 
 class _Messages:
-    def __init__(self, client: Any, provider: str, max_tokens_parameter: str):
+    def __init__(
+        self,
+        client: Any,
+        provider: str,
+        max_tokens_parameter: str,
+        fallback_models: tuple[str, ...] = (),
+    ):
         self.client = client
         self.provider = provider
         self.max_tokens_parameter = max_tokens_parameter
+        self.fallback_models = fallback_models
+
+    @staticmethod
+    def _retryable_gemini_error(error: Exception) -> bool:
+        status = getattr(error, "status_code", None)
+        if status in {404, 408, 429, 500, 502, 503, 504}:
+            return True
+        return type(error).__name__ in {
+            "APITimeoutError",
+            "APIConnectionError",
+            "ConnectError",
+            "ReadTimeout",
+            "TimeoutError",
+        }
 
     @staticmethod
     def _tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
@@ -174,27 +197,59 @@ class _Messages:
             kwargs["tool_choice"] = self._tool_choice(tool_choice)
 
         response = None
-        for attempt, temperature in enumerate((0.2, 0.0)):
-            try:
-                response = self.client.chat.completions.create(
-                    **kwargs,
-                    temperature=temperature,
-                )
+        last_retryable_error = None
+        models_to_try = [model]
+        if self.provider == "gemini":
+            models_to_try.extend(
+                fallback for fallback in self.fallback_models if fallback and fallback != model
+            )
+            kwargs["reasoning_effort"] = "low"
+
+        for model_index, candidate_model in enumerate(models_to_try):
+            retry_next_model = False
+            for attempt, temperature in enumerate((0.2, 0.0)):
+                try:
+                    call_kwargs = dict(kwargs)
+                    call_kwargs["model"] = candidate_model
+                    response = self.client.chat.completions.create(
+                        **call_kwargs,
+                        temperature=temperature,
+                    )
+                    break
+                except Exception as error:
+                    body = getattr(error, "body", None)
+                    details = body.get("error", body) if isinstance(body, dict) else {}
+                    is_tool_use_failure = (
+                        getattr(error, "status_code", None) == 400
+                        and isinstance(details, dict)
+                        and details.get("code") == "tool_use_failed"
+                    )
+                    if self.provider == "groq" and attempt == 0 and is_tool_use_failure:
+                        # Retry a malformed function call once at a lower temperature.
+                        continue
+                    if (
+                        self.provider == "gemini"
+                        and model_index < len(models_to_try) - 1
+                        and self._retryable_gemini_error(error)
+                    ):
+                        last_retryable_error = error
+                        retry_next_model = True
+                        logger.warning(
+                            "Gemini model %s failed (%s); trying fallback %s",
+                            candidate_model,
+                            type(error).__name__,
+                            models_to_try[model_index + 1],
+                        )
+                        break
+                    raise
+            if response is not None:
                 break
-            except Exception as error:
-                body = getattr(error, "body", None)
-                details = body.get("error", body) if isinstance(body, dict) else {}
-                is_tool_use_failure = (
-                    getattr(error, "status_code", None) == 400
-                    and isinstance(details, dict)
-                    and details.get("code") == "tool_use_failed"
-                )
-                if attempt == 0 and is_tool_use_failure:
-                    # Retry a malformed function call once at a lower temperature.
-                    continue
-                raise
+            if not retry_next_model:
+                break
 
         if response is None:
+            if last_retryable_error is not None:
+                raise last_retryable_error
             raise RuntimeError("LLM provider returned no chat completion")
         message = response.choices[0].message
         content: list[Any] = []
@@ -245,9 +300,14 @@ class GroqLLMClient:
 class GeminiLLMClient:
     """Use Google's Gemini API through its documented OpenAI-compatible endpoint."""
 
-    def __init__(self, openai_client: Any):
+    def __init__(
+        self,
+        openai_client: Any,
+        fallback_models: tuple[str, ...] = (),
+    ):
         self.messages = _Messages(
             openai_client,
             provider="gemini",
             max_tokens_parameter="max_tokens",
+            fallback_models=fallback_models,
         )
