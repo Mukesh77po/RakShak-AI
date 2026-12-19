@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -123,7 +124,15 @@ def test_daily_briefing_service_caches_by_language(tmp_path, monkeypatch):
         "alert_text": "ಎಚ್ಚರಿಕೆ.",
         "audio_base64": "audio",
         "audio_mime_type": "audio/mpeg",
-        "headlines": [],
+        "headlines": [
+            {
+                "title": "Recent demo headline",
+                "snippet": "Demo snippet.",
+                "link": "",
+                "source": "Mock",
+                "date": "2 hours ago",
+            }
+        ],
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "source": "serpapi_google_news",
     }
@@ -136,6 +145,30 @@ def test_daily_briefing_service_caches_by_language(tmp_path, monkeypatch):
     assert service.generate("kn-IN") == fake_result
     assert service.latest("kn-IN") == fake_result
     assert service.latest("en-IN") is None
+
+
+def test_daily_briefing_cache_rejects_old_or_undated_headlines(tmp_path):
+    cache = tmp_path / "briefings.json"
+    briefing = {
+        "language": "en-IN",
+        "alert_text": "Alert.",
+        "audio_base64": "audio",
+        "audio_mime_type": "audio/mpeg",
+        "headlines": [
+            {
+                "title": "Old headline",
+                "snippet": "Old news.",
+                "link": "",
+                "source": "Mock",
+                "date": "3 months ago",
+            }
+        ],
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source": "serpapi_google_news",
+    }
+    cache.write_text(json.dumps({"en-IN": briefing}), encoding="utf-8")
+
+    assert DailyBriefingService(cache).latest("en-IN") is None
 
 
 def test_schedule_targets_0930_ist_and_rolls_to_next_day():

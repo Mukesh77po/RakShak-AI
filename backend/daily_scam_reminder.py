@@ -354,15 +354,28 @@ class DailyBriefingService:
             briefing = self._read_cache().get(user_lang)
         if not isinstance(briefing, dict):
             return None
+        now = datetime.now(timezone.utc)
         try:
             generated_at = datetime.fromisoformat(
                 str(briefing["generated_at"]).replace("Z", "+00:00")
             )
-            age_seconds = (datetime.now(timezone.utc) - generated_at.astimezone(timezone.utc)).total_seconds()
+            age_seconds = (now - generated_at.astimezone(timezone.utc)).total_seconds()
         except (KeyError, TypeError, ValueError):
             return None
         if age_seconds < 0 or age_seconds > 24 * 60 * 60:
             return None
+        headlines = briefing.get("headlines")
+        if not isinstance(headlines, list) or not headlines:
+            return None
+        for headline in headlines:
+            if not isinstance(headline, dict):
+                return None
+            published_at = _parse_news_date(headline.get("date"), now)
+            if published_at is None:
+                return None
+            headline_age = now - published_at
+            if headline_age > timedelta(days=60) or headline_age < -timedelta(days=1):
+                return None
         return briefing
 
     def _read_cache(self) -> dict[str, Any]:
